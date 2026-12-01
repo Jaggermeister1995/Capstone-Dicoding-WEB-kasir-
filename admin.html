@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manajemen Akun | Web Kasir</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body class="admin-pin-locked">
+  <aside class="sidebar" data-testid="sidebar">
+    <div class="logo" role="img" aria-label="Ayam Goreng Bawang Putih Bu Ningsih"></div>
+    <div class="menu-label">ADMIN</div>
+    <nav class="nav"><a href="#" class="active" data-testid="nav-admin"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 8v6M14 11h6"/></svg>Manajemen akun</a></nav>
+    <div class="sb-bottom">
+      <button class="sb-hide" id="sbHide" data-testid="sidebar-hide-button"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 9l-3 3 3 3"/></svg>Sembunyikan sidebar</button>
+      <button class="sb-logout" id="sbLogout" data-testid="sidebar-logout-button"><svg class="i" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>Keluar</button>
+      <div class="user-card" id="userCard" data-testid="user-card"><span class="avatar" id="userAvatar">AD</span><span><b id="userName">Admin</b><small>Admin</small></span></div>
+    </div>
+  </aside>
+  <div class="backdrop" id="backdrop"></div>
+  <div class="main">
+    <header class="topbar"><button class="sb-open" id="sbOpen" aria-label="Tampilkan sidebar" data-testid="sidebar-open-button"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="date-pill"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span id="todayDate">1 Desember 2026</span></div></header>
+    <main class="content admin-page">
+      <div class="owner-page-heading"><div><h1>Manajemen Akun</h1><p>Verifikasi akun dan kelola nama, role, serta kata sandi pengguna.</p></div></div>
+      <section class="owner-history-stats admin-stats" aria-label="Ringkasan akun">
+        <article class="owner-summary-card"><small>Pemilik menunggu</small><strong id="adminPendingOwnerCount">0</strong><p>Perlu persetujuan admin</p></article>
+        <article class="owner-summary-card"><small>Karyawan menunggu</small><strong id="adminPendingEmployeeCount">0</strong><p>Bisa diverifikasi admin atau pemilik</p></article>
+        <article class="owner-summary-card"><small>Akun aktif</small><strong id="adminActiveCount">0</strong><p>Semua peran yang sudah disetujui</p></article>
+      </section>
+      <section class="owner-panel admin-all-requests"><header class="owner-panel-heading"><div><h2>Permintaan akun</h2><p>Tinjau perubahan akun, pemulihan kata sandi, dan pendaftaran baru.</p></div></header>
+        <div class="admin-request-group"><header class="admin-request-heading"><div><h3>Permintaan perubahan akun</h3><p>Persetujuan diperlukan untuk perubahan email atau kata sandi dari pemilik dan karyawan.</p></div><span id="adminChangeRequestCount">0 permintaan</span></header><div id="adminChangeRequests" class="admin-pending-list"></div></div>
+        <div class="admin-request-group"><header class="admin-request-heading"><div><h3>Permintaan lupa kata sandi</h3><p>Verifikasi identitas pengguna sebelum mengatur ulang sandinya.</p></div><span id="adminPasswordRequestCount">0 permintaan</span></header><div id="adminPasswordRequests" class="admin-pending-list"></div></div>
+        <div class="admin-request-group"><header class="admin-request-heading"><div><h3>Perlu verifikasi</h3><p>Verifikasi akun pemilik atau karyawan yang baru mendaftar.</p></div><span id="adminPendingTotal">0 akun</span></header><div id="adminPendingList" class="admin-pending-list"></div></div>
+      </section>
+      <section class="owner-panel admin-accounts-panel"><header class="owner-panel-heading"><div><h2>Daftar akun</h2><p>Akun yang disetujui, termasuk akun yang sedang dibekukan.</p></div><span id="adminActiveLabel">0 akun</span></header><div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>NAMA</th><th>EMAIL</th><th>PERAN</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="adminActiveRows"></tbody></table></div></section>
+    </main>
+  </div>
+  <div class="admin-pin-gate" id="adminPinGate">
+    <form class="admin-pin-dialog" id="adminPinForm" role="dialog" aria-modal="true" aria-labelledby="adminPinTitle">
+      <div class="admin-pin-icon" aria-hidden="true">⌑</div>
+      <h1 id="adminPinTitle">Masukkan PIN admin</h1>
+      <p>Masukkan PIN untuk membuka halaman admin.</p>
+      <label class="admin-pin-label" for="adminPinInput">PIN admin</label>
+      <input id="adminPinInput" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="••••••" required autofocus />
+      <p class="admin-pin-error" id="adminPinError" role="alert"></p>
+      <button class="owner-primary-btn" type="submit">Buka halaman admin</button>
+      <button class="admin-pin-forgot" id="adminForgotPinButton" type="button">Lupa PIN admin?</button>
+    </form>
+  </div>
+  <div class="owner-modal" id="adminReviewModal" aria-hidden="true"></div>
+  <div class="owner-modal" id="adminResetModal" aria-hidden="true"></div>
+  <div class="owner-modal" id="adminEditModal" aria-hidden="true"></div>
+  <div class="toast" id="toast" data-testid="toast"></div>
+  <script src="auth.js"></script>
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
