@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ringkasan | Web Kasir</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <aside class="sidebar" data-testid="sidebar">
+    <div class="logo" role="img" aria-label="Ayam Goreng Bawang Putih Bu Ningsih"></div>
+    <div class="menu-label">MENU</div>
+    <nav class="nav">
+      <a href="#" class="active" data-testid="nav-ringkasan"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8 16v-4M12 16V9M16 16v-6"/></svg>Ringkasan</a>
+      <a href="#" data-testid="nav-riwayat"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Riwayat</a>
+      <a href="#" data-testid="nav-produk"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8 10h8M8 14h8"/></svg>Produk</a>
+      <a href="#" data-testid="nav-keuangan"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>Keuangan</a>
+      <a href="#" data-testid="nav-karyawan"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="16.5" cy="9" r="3"/><path d="M17 14c2.8.3 4.8 2.5 4.8 5.5"/></svg>Karyawan<span class="nav-notification-badge" id="adminRecoveryBadge" hidden>!</span></a>
+      <a href="#" data-testid="nav-pengaturan"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1a1.7 1.7 0 1 1-2.4 2.4L17 17.4a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 1 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 1 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 1 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 1 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9z"/></svg>Pengaturan</a>
+    </nav>
+    <div class="sb-bottom">
+      <button class="sb-hide" id="sbHide" data-testid="sidebar-hide-button"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 9l-3 3 3 3"/></svg>Sembunyikan sidebar</button>
+      <button class="sb-logout" id="sbLogout" data-testid="sidebar-logout-button"><svg class="i" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>Keluar</button>
+      <div class="user-card" id="userCard" data-testid="user-card">
+        <span class="avatar" id="userAvatar">RA</span>
+        <span><b id="userName">Razan</b><small>Pemilik</small></span>
+      </div>
+    </div>
+  </aside>
+  <div class="backdrop" id="backdrop"></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="sb-open" id="sbOpen" aria-label="Tampilkan sidebar" data-testid="sidebar-open-button"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="date-pill" data-testid="today-date"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span id="todayDate">29 November 2026</span></div>
+    </header>
+
+    <main class="content" id="dashboardView">
+      <section>
+        <div class="sec-head">
+          <div>
+            <h1>Ringkasan Penjualan Aktual</h1>
+            <p id="rangeSub">Omzet harian · 7 hari terakhir</p>
+          </div>
+          <label class="select">
+            <select id="rangeSelect" style="min-width:170px" data-testid="range-select">
+              <option value="today">Hari ini</option>
+              <option value="week">7 hari terakhir</option>
+              <option value="month">30 hari terakhir</option>
+            </select>
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </label>
+        </div>
+
+        <div class="stats">
+          <div class="card stat" data-testid="stat-total">
+            <div class="stat__head"><span class="ic-circle"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M7 17h10"/></svg></span>Total penjualan</div>
+            <div class="stat__val" id="statTotal">Rp0</div>
+            <div class="stat__foot"><span class="badge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="chgTotal">0,0%</span></span>dari periode sebelumnya</div>
+          </div>
+          <div class="card stat" data-testid="stat-orders">
+            <div class="stat__head"><span class="ic-circle"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>Pesanan selesai</div>
+            <div class="stat__val" id="statOrders">0</div>
+            <div class="stat__foot"><span class="badge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="chgOrders">0,0%</span></span>dari periode sebelumnya</div>
+          </div>
+          <div class="card stat" data-testid="stat-avg">
+            <div class="stat__head"><span class="ic-circle"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v6M8 11h8M6 15h12M4 19h16"/></svg></span>Rata-rata pesanan</div>
+            <div class="stat__val" id="statAvg">Rp0</div>
+            <div class="stat__foot"><span class="badge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="chgAvg">0,0%</span></span>dari periode sebelumnya</div>
+          </div>
+        </div>
+
+        <div class="card split">
+          <div>
+            <div class="legend"><span class="dot" style="background:var(--maroon-2)"></span>Aktual</div>
+            <div class="chart" id="actualChart" data-testid="actual-chart"></div>
+          </div>
+          <div class="pay" data-testid="payment-summary">
+            <h3>Ringkasan pembayaran</h3>
+            <p>Komposisi transaksi hari ini</p>
+            <div class="pay__body">
+              <div class="donut"><div><b id="donutCount">0</b><small>pesanan</small></div></div>
+              <div style="flex:1">
+                <ul class="pay__list">
+                  <li><span class="dot" style="background:var(--maroon-2)"></span><span>Tunai</span><span id="paymentCashShare">0%</span></li>
+                  <li><span class="dot" style="background:var(--pink)"></span><span>QRIS</span><span id="paymentQrisShare">0%</span></li>
+                  <li><span class="dot" style="background:#e8ddd7"></span><span>Transfer bank</span><span id="paymentTransferShare">0%</span></li>
+                </ul>
+                <div class="pay__total">Total: <b id="payTotal">Rp0</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pred-section">
+        <div class="sec-head">
+          <div>
+            <h2>Prediksi Penjualan</h2>
+            <p>Pilih tanggal prediksi dari besok hingga 30 hari ke depan.</p>
+          </div>
+          <label class="select">
+            <select id="predSelect" style="min-width:226px" data-testid="prediction-date-select"></select>
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </label>
+        </div>
+        <div class="card split">
+          <div>
+            <div class="chart chart--sm" id="predChart" data-testid="prediction-chart"></div>
+            <div style="height:26px"></div>
+          </div>
+          <div>
+            <div class="est" data-testid="prediction-estimate">
+              <span class="ic-circle"><svg class="i" viewBox="0 0 24 24"><path d="M5 16l4.5-4.5 3 3L19 8"/></svg></span>
+              <div><small>Perkiraan omzet pada tanggal terpilih</small><strong id="predValue">Rp0</strong></div>
+            </div>
+            <div class="attn">
+              <h4>Perlu diperhatikan</h4>
+              <ul><li><span class="dot" style="background:#b8643c;width:8px;height:8px"></span>Sambal tambahan tersisa 8 porsi.</li></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <main class="content owner-history" id="ownerHistoryView" hidden>
+      <div class="owner-page-heading">
+        <div><h1>Riwayat Penjualan</h1><p>Pantau transaksi dan omzet toko dalam periode yang dipilih.</p></div>
+        <div class="owner-history-controls"><label><span>Periode</span><div><input id="historyFrom" type="date" /><span>sampai</span><input id="historyTo" type="date" /></div></label><button class="owner-primary-btn" id="downloadHistory">Unduh laporan</button></div>
+      </div>
+      <section class="owner-history-stats">
+        <article class="owner-summary-card"><small>Total penjualan</small><strong id="ownerSalesTotal">Rp0</strong><p id="ownerSalesPeriod"></p></article>
+        <article class="owner-summary-card"><small>Total pesanan</small><strong id="ownerOrderCount">0</strong><p>Transaksi dalam periode ini</p></article>
+        <article class="owner-summary-card"><small>Rata-rata pesanan</small><strong id="ownerAverageOrder">Rp0</strong><p>Nilai rata-rata per transaksi</p></article>
+      </section>
+      <section class="owner-panel">
+        <header class="owner-panel-heading"><div><h2>Daftar transaksi</h2><p id="ownerTransactionCount">0 transaksi</p></div><span>Urut dari yang terbaru</span></header>
+        <div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>TANGGAL &amp; WAKTU</th><th>NO. PESANAN</th><th>KARYAWAN</th><th>PEMBAYARAN</th><th>TOTAL</th></tr></thead><tbody id="ownerHistoryRows"></tbody></table></div>
+      </section>
+    </main>
+
+    <main class="content owner-products" id="ownerProductsView" hidden>
+      <div class="owner-page-heading">
+        <div><h1>Produk</h1><p>Kelola menu, harga, dan ketersediaan produk toko.</p></div>
+        <button class="owner-primary-btn" id="addProductButton">＋ Tambah produk</button>
+      </div>
+      <div class="product-toolbar"><label class="product-search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input id="productSearch" type="search" placeholder="Cari nama produk..." /></label><div class="product-filters" id="productFilters"><span>Kategori:</span><button class="active" data-product-filter="Semua">Semua</button><button data-product-filter="Makanan">Makanan</button><button data-product-filter="Minuman">Minuman</button><button data-product-filter="Tambahan">Tambahan</button></div><b class="product-count" id="productCount">0 produk</b></div>
+      <section class="owner-panel product-panel"><header class="owner-panel-heading"><div><h2>Daftar produk</h2><p>Atur harga, stok, dan produk yang dijual.</p></div></header><div class="owner-table-scroll"><table class="owner-table product-table"><thead><tr><th>NAMA PRODUK</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th><th>TERAKHIR DIUBAH</th><th>AKSI</th></tr></thead><tbody id="productRows"></tbody></table></div><footer class="product-footer"><span id="productFooterCount"></span><span>Daftar bisa digulir jika produk bertambah</span></footer></section>
+    </main>
+    <main class="content owner-finance" id="ownerFinanceView" hidden>
+      <div class="owner-page-heading"><div><h1>Keuangan</h1><p>Rincian aktivitas dan pengaturan pembayaran toko.</p></div></div>
+      <section class="finance-overview">
+        <div class="finance-overview-top">
+          <div class="finance-overview-metric"><small>Total pemasukan hari ini</small><strong id="financeTotal">Rp0</strong><p id="financeTransactionCount">0 transaksi tercatat</p></div>
+          <span class="finance-overview-divider" aria-hidden="true"></span>
+          <div class="finance-payment-pair"><div class="finance-overview-metric"><small>Pembayaran tunai</small><strong id="financeCashTotal">Rp0</strong><p id="financeCashCount">0 transaksi</p></div><span class="finance-overview-divider" aria-hidden="true"></span><div class="finance-overview-metric"><small>Pembayaran non-tunai</small><strong id="financeNoncashTotal">Rp0</strong><p id="financeNoncashCount">QRIS dan transfer bank</p></div></div>
+        </div>
+        <div class="finance-overview-horizontal-divider"></div>
+        <div class="finance-overview-bottom">
+          <div class="finance-store-title"><h2>Kas Toko</h2><p>Saldo dari seluruh pemasukan dikurangi pengeluaran tercatat.</p></div>
+          <div class="finance-store-balance"><small>Saldo kas</small><strong id="storeCashBalance">Rp0</strong></div>
+          <div class="store-cash-breakdown"><div><small>Kas masuk · semua transaksi</small><b id="storeCashIn">Rp0</b></div><div><small>Kas keluar · pengeluaran</small><b id="storeCashOut">Rp0</b></div></div>
+        </div>
+      </section>
+      <section class="owner-panel finance-activity"><header class="owner-panel-heading"><div><h2>Aktivitas keuangan</h2><p>Transaksi hari ini</p></div></header><div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>WAKTU &amp; TRANSAKSI</th><th>RINCIAN</th><th>MASUK / KELUAR</th></tr></thead><tbody id="financeRows"></tbody></table></div></section>
+      <section class="owner-panel expense-activity"><header class="owner-panel-heading"><div><h2>Aktivitas Pengeluaran</h2><p>Catat pengeluaran operasional toko.</p></div><button type="button" class="owner-primary-btn" id="addExpenseButton">＋ Tambah Pengeluaran</button></header><div class="expense-summary"><span>Total pengeluaran tercatat</span><b id="expenseTotal">Rp0</b></div><div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>TANGGAL</th><th>CATATAN PENGELUARAN</th><th>NOMINAL</th></tr></thead><tbody id="expenseRows"></tbody></table></div></section>
+      <section class="owner-panel finance-settings"><header class="owner-panel-heading"><div><h2>Pengaturan pembayaran</h2><p>Metode pembayaran yang tersedia untuk pelanggan.</p></div></header><div class="finance-settings-grid">
+        <article class="finance-setting-card"><div class="finance-setting-heading"><div><h3>QRIS toko</h3><p>QR ini tampil pada popup pembayaran non-tunai.</p></div><span class="finance-setting-icon">▦</span></div><button class="finance-qris-preview" id="financeQrisPreview" type="button"><img id="financeQrisImage" src="SVG/qris-ayam-goreng.jpeg" alt="Kode QRIS toko" /><span><b>QRIS TOKO</b><small>Ayam Goreng Bawang Putih Bu Ningsih</small></span></button><footer><small>Tekan QRIS untuk melihat gambar.</small><button type="button" class="finance-text-btn" id="changeQris">Ganti QRIS</button></footer></article>
+        <article class="finance-setting-card"><div class="finance-setting-heading"><div><h3>Rekening transfer</h3><p>Informasi rekening yang muncul di popup pembayaran.</p></div><span class="finance-setting-icon">▤</span></div><div class="finance-account-preview"><span class="finance-bank-badge" id="financeBankBadge">BANK</span><span class="finance-account-number"><small>NOMOR REKENING</small><b id="financeAccountNumber">Belum ditambahkan</b></span><b class="finance-account-owner" id="financeAccountOwner">a.n. Pemilik</b></div><footer><small id="financeAccountHint">Rekening ini akan muncul di popup pembayaran.</small><button type="button" class="finance-text-btn" id="addAccount">Tambah Rekening</button></footer></article>
+      </div></section>
+    </main>
+    <main class="content owner-employees" id="ownerEmployeesView" hidden>
+      <div class="owner-page-heading"><div><h1>Karyawan</h1><p>Verifikasi akun baru dan pantau jumlah pesanan yang dilayani.</p></div></div>
+      <section class="owner-history-stats employee-stats" aria-label="Ringkasan karyawan">
+        <article class="owner-summary-card"><small>Karyawan aktif</small><strong id="employeeActiveCount">0</strong><p>Akun karyawan yang sudah diverifikasi</p></article>
+        <article class="owner-summary-card"><small>Menunggu verifikasi</small><strong id="employeePendingCount">0</strong><p>Akun Admin dan Karyawan yang perlu ditinjau</p></article>
+        <article class="owner-summary-card"><small>Pesanan dilayani</small><strong id="employeeOrdersCount">0</strong><p>Total transaksi karyawan</p></article>
+      </section>
+      <section class="owner-panel employee-pending-panel"><header class="owner-panel-heading"><div><h2>Perlu verifikasi</h2><p>Setujui pendaftaran Admin atau Karyawan agar akun bisa digunakan.</p></div><span id="employeePendingLabel">0 akun</span></header><div id="employeePendingList" class="employee-pending-list"></div></section>
+      <section class="owner-panel employee-pending-panel" id="transactionDeleteRequestPanel" hidden><header class="owner-panel-heading"><div><h2>Permintaan hapus pesanan</h2><p>Pesanan Karyawan hanya dihapus setelah Pemilik menyetujui.</p></div><span id="transactionDeleteRequestCount">0 permintaan</span></header><div id="transactionDeleteRequestList" class="employee-pending-list"></div></section>
+      <section class="owner-panel employee-pending-panel" id="adminRecoveryPanel" hidden><header class="owner-panel-heading"><div><h2>Permintaan akun Admin</h2><p>Tinjau perubahan akun, lupa kata sandi, dan lupa PIN Admin.</p></div><span id="adminRecoveryCount">0 permintaan</span></header><div id="adminRecoveryList" class="employee-pending-list"></div></section>
+      <section class="owner-panel employee-account-panel"><header class="owner-panel-heading"><div><h2>Akun Karyawan</h2><p>Semua akun Karyawan yang sudah terverifikasi bisa dihapus dari sini.</p></div></header><div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>NAMA KARYAWAN</th><th>EMAIL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="employeeAccountRows"></tbody></table></div></section>
+      <section class="owner-panel employee-leaderboard"><header class="owner-panel-heading"><div><h2>Leaderboard karyawan</h2><p>Urutan berdasarkan jumlah pesanan yang diselesaikan.</p></div><span>Semua riwayat transaksi</span></header><div class="owner-table-scroll"><table class="owner-table"><thead><tr><th>PERINGKAT</th><th>NAMA KARYAWAN</th><th>PESANAN DILAYANI</th><th>TOTAL PENJUALAN</th></tr></thead><tbody id="employeeLeaderboardRows"></tbody></table></div></section>
+    </main>
+    <main class="content account-settings" id="ownerSettingsView" hidden>
+      <div class="account-settings-dialog"><div class="owner-page-heading"><div><h1 id="accountSettingsTitle">Pengaturan akun</h1><p>Perbarui email masuk dan kata sandi akun Anda.</p></div></div>
+        <div class="account-settings-actions">
+          <article class="account-settings-action"><span class="account-settings-action-icon" aria-hidden="true">⌑</span><div><h2>Ganti kata sandi</h2><p>Permintaan perubahan perlu disetujui Admin.</p></div><button type="button" class="owner-outline-btn" data-open-account-action="password">Ganti kata sandi</button></article>
+          <article class="account-settings-action"><span class="account-settings-action-icon" aria-hidden="true">@</span><div><h2>Ganti email</h2><p>Permintaan perubahan perlu disetujui Admin.</p></div><button type="button" class="owner-outline-btn" data-open-account-action="email">Ganti email</button></article>
+          <article class="account-settings-action"><span class="account-settings-action-icon" aria-hidden="true">A</span><div><h2>Ganti nama</h2><p>Ubah nama yang ditampilkan pada akun Anda.</p></div><button type="button" class="owner-outline-btn" data-open-account-action="name">Ganti nama</button></article>
+        </div>
+      </div>
+      <div class="account-action-modal" id="changePasswordModal" aria-hidden="true"><div class="account-action-backdrop" data-close-account-action></div><section class="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changePasswordTitle"><header class="owner-dialog-heading"><div><h2 id="changePasswordTitle">Ganti kata sandi</h2><p>Perubahan akan diterapkan setelah disetujui Admin.</p></div></header><form class="account-settings-form" id="changePasswordForm"><label>Kata sandi saat ini<input type="password" id="settingsCurrentPassword" autocomplete="current-password" required /></label><label>Kata sandi baru<input type="password" id="settingsNewPassword" autocomplete="new-password" minlength="6" required /></label><label>Ulangi kata sandi baru<input type="password" id="settingsConfirmPassword" autocomplete="new-password" minlength="6" required /></label><p class="account-settings-error" id="passwordSettingsError" role="alert"></p><footer class="owner-dialog-actions"><button class="owner-outline-btn" type="button" data-close-account-action>Batal</button><button class="owner-primary-btn" type="submit">Ajukan perubahan</button></footer></form></section></div>
+      <div class="account-action-modal" id="changeEmailModal" aria-hidden="true"><div class="account-action-backdrop" data-close-account-action></div><section class="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeEmailTitle"><header class="owner-dialog-heading"><div><h2 id="changeEmailTitle">Ganti email</h2><p>Perubahan akan diterapkan setelah disetujui Admin.</p></div></header><form class="account-settings-form" id="changeEmailForm"><div class="account-current-email"><small>Email saat ini</small><b id="settingsCurrentEmail">—</b></div><label>Kata sandi saat ini<input type="password" id="emailCurrentPassword" autocomplete="current-password" required /></label><label>Email baru<input type="email" id="settingsNewEmail" autocomplete="email" placeholder="contoh@email.com" required /></label><p class="account-settings-error" id="emailSettingsError" role="alert"></p><footer class="owner-dialog-actions"><button class="owner-outline-btn" type="button" data-close-account-action>Batal</button><button class="owner-primary-btn" type="submit">Ajukan perubahan</button></footer></form></section></div>
+      <div class="account-notice-modal" id="accountNoticeModal" aria-hidden="true"><section class="account-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="accountNoticeTitle"><span class="account-notice-check" aria-hidden="true">✓</span><h2 id="accountNoticeTitle">Permintaan terkirim</h2><p>Perubahan menunggu persetujuan Admin. Hubungi Admin untuk informasi lebih lanjut.</p><button class="owner-primary-btn" type="button" id="accountNoticeOk">OK</button></section></div>
+      <div class="account-action-modal" id="changeNameModal" aria-hidden="true"><div class="account-action-backdrop" data-close-account-action></div><section class="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeNameTitle"><header class="owner-dialog-heading"><div><h2 id="changeNameTitle">Ganti nama</h2><p>Masukkan nama yang akan ditampilkan pada akun.</p></div></header><form class="account-settings-form" id="changeNameForm"><label>Nama baru<input type="text" id="settingsNewName" maxlength="80" autocomplete="name" required /></label><label>Kata sandi saat ini<input type="password" id="nameCurrentPassword" autocomplete="current-password" required /></label><p class="account-settings-error" id="nameSettingsError" role="alert"></p><footer class="owner-dialog-actions"><button class="owner-outline-btn" type="button" data-close-account-action>Batal</button><button class="owner-primary-btn" type="submit">Simpan nama</button></footer></form></section></div>
+    </main>
+  </div>
+
+  <div class="owner-modal" id="ownerModal" aria-hidden="true"></div>
+  <div class="toast" id="toast" data-testid="toast"></div>
+  <script src="auth.js"></script>
+  <script src="app.js"></script>
+  <script src="pemilik.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

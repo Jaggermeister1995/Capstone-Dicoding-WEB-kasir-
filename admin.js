@@ -131,7 +131,7 @@ function closeAccountChangeReview() {
 
 function openPendingAccountReview(email) {
   const user = readAdminUsers()[String(email).toLowerCase()];
-  if (!user || user.approved !== false) return;
+  if (!user || user.approved !== false || user.role === "admin") return;
   const created = Array.isArray(user.emailHistory) ? user.emailHistory.find((entry) => entry.action === "Pendaftaran")?.date : "";
   const modal = document.getElementById("adminReviewModal");
   modal.innerHTML = `<div class="owner-modal-backdrop" data-admin-review-close></div><section class="owner-dialog" role="dialog" aria-modal="true" aria-labelledby="adminReviewTitle"><header class="owner-dialog-heading"><div><h2 id="adminReviewTitle">Tinjau pendaftaran akun</h2><p>Periksa identitas akun sebelum memberikan akses.</p></div></header><div class="admin-review-summary"><div><small>Nama</small><b>${safeAdminText(user.name || "—")}</b></div><div><small>Email</small><b>${safeAdminText(email)}</b></div><div><small>Role yang diminta</small><b>${safeAdminText(user.role || "—")}</b></div>${created ? `<div><small>Waktu pendaftaran</small><b>${safeAdminText(new Date(created).toLocaleString("id-ID"))}</b></div>` : ""}</div><p class="admin-review-warning">Menyetujui pendaftaran akan mengaktifkan akun ini dan memberi akses sesuai role yang diminta.</p><footer class="owner-dialog-actions"><button type="button" class="owner-outline-btn" data-admin-review-close>Batal</button><button type="button" class="owner-primary-btn" data-admin-pending-confirm="${safeAdminText(email)}">Verifikasi akun</button></footer></section>`;
@@ -144,7 +144,7 @@ function approvePendingAccount(email) {
   const normalizedEmail = String(email).toLowerCase();
   const users = readAdminUsers();
   const user = users[normalizedEmail];
-  if (!user || user.approved !== false || !["pemilik", "karyawan", "admin"].includes(user.role)) return;
+  if (!user || user.approved !== false || !["pemilik", "karyawan"].includes(user.role)) return;
   user.approved = true;
   localStorage.setItem("webkasir_users", JSON.stringify(users));
   renderAdminAccounts();
@@ -274,7 +274,7 @@ function resolveAdminAccount(email) {
 
 function renderAdminAccounts() {
   const accounts = getAdminAccounts();
-  const pending = accounts.filter((user) => !user.approved);
+  const pending = accounts.filter((user) => !user.approved && user.role !== "admin");
   const ownersPending = pending.filter((user) => user.role === "pemilik").length;
   const employeesPending = pending.filter((user) => user.role === "karyawan").length;
   const approved = accounts.filter((user) => user.approved);

@@ -152,7 +152,7 @@ $("loginForm").addEventListener("submit", async (e) => {
   if (!user) return setError(err, "Akun belum terdaftar. Silakan Daftar terlebih dahulu.");
   if (user.frozen === true) return setError(err, "Akun sedang dibekukan admin. Hubungi admin untuk mengaktifkannya kembali.");
   if (user.approved === false) {
-    const approver = user.role === "karyawan" ? "pemilik atau admin" : "admin";
+    const approver = user.role === "admin" ? "pemilik" : user.role === "karyawan" ? "pemilik atau admin" : "admin";
     return setError(err, `Akun menunggu verifikasi ${approver}. Coba masuk kembali setelah akun disetujui.`);
   }
   try {
@@ -207,6 +207,6 @@ $("registerForm").addEventListener("submit", async (e) => {
   $("adminPinGroup").hidden = true;
   $("regAdminPin").required = false;
   closeModal();
-  const approver = role === "karyawan" ? "pemilik atau admin" : "admin";
+  const approver = role === "admin" ? "pemilik" : role === "karyawan" ? "pemilik atau admin" : "admin";
   showToast(`Akun dibuat. Tunggu verifikasi ${approver} sebelum masuk.`);
 });

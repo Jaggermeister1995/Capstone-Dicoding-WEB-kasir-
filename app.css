@@ -405,6 +405,7 @@ body.sb-collapsed .topbar { left: 0; }
 .owner-history-controls .owner-primary-btn { white-space: nowrap; }
 .owner-history-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
 .employee-pending-panel { margin-bottom: 20px; }
+.employee-account-panel { margin-bottom: 20px; }
 .employee-pending-list { display: grid; gap: 10px; padding: 14px 20px 18px; }
 .employee-pending-card { min-height: 68px; padding: 10px 12px; border: 1px solid #f0ebe8; border-radius: 11px; background: #fff; display: flex; align-items: center; gap: 12px; }
 .employee-avatar { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; background: #f7e9e6; color: var(--maroon); display: grid; place-items: center; font-size: 13px; font-weight: 800; }
@@ -414,6 +415,7 @@ body.sb-collapsed .topbar { left: 0; }
 .employee-pending-identity small, .employee-email { margin-top: 4px; color: #827570; font-size: 11px; }
 .employee-pending-status { padding: 6px 9px; border-radius: 20px; background: #fff4e5; color: #9b641c; font-size: 10px; font-weight: 700; }
 .employee-pending-card .owner-primary-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
+.employee-pending-card .admin-delete-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
 .employee-empty { padding: 22px; color: #827570; text-align: center; font-size: 13px; }
 .employee-leaderboard .owner-table td:first-child { width: 100px; }
 .employee-rank { width: 30px; height: 30px; border-radius: 9px; background: #f7f4f1; color: #756965; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; }
@@ -468,6 +470,7 @@ body.sb-collapsed .topbar { left: 0; }
 .admin-pin-label { display: block; margin-bottom: 7px; color: var(--text); text-align: left; font-size: 12px; font-weight: 700; }
 .admin-pin-dialog input { width: 100%; height: 52px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); font: inherit; font-size: 20px; letter-spacing: .35em; text-align: center; }
 .admin-pin-dialog input:focus { outline: 0; border-color: var(--maroon); box-shadow: 0 0 0 3px rgba(128, 42, 51, .1); }
+.admin-runtime-status { min-height: 18px; margin: -12px 0 10px; color: var(--muted); font-size: 12px; }
 .admin-pin-error { min-height: 18px; margin: 7px 0 10px; color: #b42318; font-size: 12px; }
 .admin-pin-dialog > .owner-primary-btn { width: 100%; }
 .admin-pin-forgot { margin-top: 14px; padding: 4px 8px; border: 0; background: transparent; color: var(--maroon); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -557,7 +560,8 @@ body.sb-collapsed .topbar { left: 0; }
 .product-filters button.active { border-color: #e8d2d2; background: #f8eeee; color: var(--maroon); font-weight: 700; }
 .product-count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .product-panel .owner-panel-heading { min-height: 82px; }
-.product-table { min-width: 800px; }
+.product-table { min-width: 900px; }
+.product-delete-btn { min-width: 68px; min-height: 40px; font-size: 12px; }
 .owner-product-name { min-width: 260px; display: flex; align-items: center; gap: 12px; white-space: normal; }
 .owner-product-name > span:last-child b, .owner-product-name small { display: block; }
 .owner-product-name small { margin-top: 4px; color: #827570; font-size: 11px; }
@@ -607,6 +611,12 @@ body.sb-collapsed .topbar { left: 0; }
 .owner-detail-total { margin-top: 12px; border-bottom: 0; font-size: 14px; }
 .owner-detail-line span { color: #6b605c; }
 .owner-modal-open { overflow: hidden; }
+.transaction-delete-review { width: min(100%, 760px); }
+.owner-delete-request-meta { display: grid; gap: 4px; margin: -5px 0 18px; padding: 12px 14px; border-radius: 9px; background: #f8f4f1; font-size: 13px; }
+.owner-delete-request-meta span, .owner-transaction-review-title span { color: #827570; font-size: 12px; }
+.owner-transaction-review-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.transaction-delete-review .owner-detail-columns { gap: 24px; }
+.transaction-delete-review .admin-delete-btn { min-height: 44px; padding: 0 16px; font-size: 13px; }
 
 /* Owner finance page */
 .finance-overview { margin-bottom: 22px; padding: 24px 26px; border: 1px solid var(--line); border-radius: 15px; background: #fff; }
@@ -692,6 +702,7 @@ body.sb-collapsed .topbar { left: 0; }
   .employee-pending-card { flex-wrap: wrap; }
   .employee-pending-status { margin-left: auto; }
   .employee-pending-card .owner-primary-btn { width: 100%; }
+  .employee-pending-card .admin-delete-btn { width: 100%; }
   .employee-pending-list { padding: 12px; }
   .admin-pending-card { flex-wrap: wrap; }
   .admin-role-tag { margin-left: auto; }
@@ -842,6 +853,9 @@ body.account-frozen > :not(.account-frozen-overlay) { filter: blur(6px); pointer
 .history-payment { display: inline-block; padding: 5px 9px; border-radius: 20px; background: #f8eeee; color: var(--maroon); font-size: 11px; font-weight: 700; }
 .history-detail-button { border: 0; border-radius: 7px; background: #f8f4f1; color: var(--maroon); padding: 7px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .history-detail-button:hover { background: #f0e5e2; }
+.history-delete-request { margin-left: 7px; border: 1px solid #efd9d9; border-radius: 7px; background: #fff; color: #a33e43; padding: 7px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.history-delete-request:hover { background: #fff5f5; border-color: #d79a9d; }
+.history-delete-request:disabled { background: #f8f6f4; border-color: #e9dfdb; color: #827570; cursor: wait; }
 .history-empty { text-align: center; color: #827570 !important; padding: 36px 12px !important; }
 .history-footer { margin: 0; padding: 14px 20px; border-top: 1px solid #f0ebe8; color: #827570; font-size: 12px; }
 .transfer-select { margin-left: auto; border: 1px solid #e8d2d2; border-radius: 7px; background: #fff; color: var(--maroon); padding: 7px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }

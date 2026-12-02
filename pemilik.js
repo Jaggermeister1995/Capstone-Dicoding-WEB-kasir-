@@ -1,12 +1,11 @@
 const DAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
-const ACTUAL = [580000, 800000, 700000, 980000, 840000, 1040000, 920000];
-const PRED_BASE = [700000, 900000, 560000, 1000000, 800000, 1060000, 860000];
-
-const RANGES = {
-  today: { sub: "Omzet harian · 7 hari terakhir", total: 4850000, orders: 128, chg: ["12,5%", "8,2%", "4,1%"] },
-  week: { sub: "Omzet mingguan · 7 hari terakhir", total: 5860000, orders: 162, chg: ["9,4%", "6,0%", "3,2%"] },
-  month: { sub: "Omzet bulanan · 30 hari terakhir", total: 24300000, orders: 655, chg: ["7,1%", "5,3%", "1,8%"] },
+const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
+const SUMMARY_RANGES = {
+  today: { days: 1, sub: "Omzet hari ini" },
+  week: { days: 7, sub: "Omzet · 7 hari terakhir" },
+  month: { days: 30, sub: "Omzet · 30 hari terakhir" },
 };
+let selectedSummaryRange = "today";
 
 function renderChart(el, values, opts) {
   const max = opts.max;
@@ -15,18 +14,36 @@ function renderChart(el, values, opts) {
     <div class="bar-col">
       <span class="tip" style="bottom:${(v / max) * 100}%">${rupiah(v)}</span>
       <div class="bar ${opts.pink ? "bar--pink" : ""} ${opts.sel === i ? "bar--sel" : ""}" style="height:${(v / max) * 100}%"></div>
-      <em>${DAYS[i]}</em>
+      <em>${opts.labels?.[i] || DAYS[i]}</em>
     </div>`).join("");
   el.innerHTML = lines + `<div class="bars">${bars}</div>`;
 }
 
 function applyRange(key) {
-  const r = RANGES[key];
-  document.getElementById("rangeSub").textContent = r.sub;
-  document.getElementById("statTotal").textContent = rupiah(r.total);
-  document.getElementById("statOrders").textContent = r.orders;
-  document.getElementById("statAvg").textContent = rupiah(r.total / r.orders);
-  ["chgTotal", "chgOrders", "chgAvg"].forEach((id, i) => { document.getElementById(id).textContent = r.chg[i]; });
+  selectedSummaryRange = key;
+  const range = SUMMARY_RANGES[key] || SUMMARY_RANGES.today;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setDate(start.getDate() - range.days + 1);
+  const previousStart = new Date(start);
+  previousStart.setDate(previousStart.getDate() - range.days);
+  const previousEnd = new Date(start);
+  previousEnd.setDate(previousEnd.getDate() - 1);
+  const currentRows = ownerTransactions().filter((transaction) => transaction.date >= dateInputKey(start) && transaction.date <= dateInputKey(today));
+  const previousRows = ownerTransactions().filter((transaction) => transaction.date >= dateInputKey(previousStart) && transaction.date <= dateInputKey(previousEnd));
+  const currentTotal = currentRows.reduce((sum, transaction) => sum + Number(transaction.total || 0), 0);
+  const previousTotal = previousRows.reduce((sum, transaction) => sum + Number(transaction.total || 0), 0);
+  const currentAverage = currentRows.length ? currentTotal / currentRows.length : 0;
+  const previousAverage = previousRows.length ? previousTotal / previousRows.length : 0;
+  const growth = (current, previous) => previous ? `${(((current - previous) / previous) * 100).toFixed(1).replace(".", ",")}%` : current ? "100,0%" : "0,0%";
+  document.getElementById("rangeSub").textContent = range.sub;
+  document.getElementById("statTotal").textContent = rupiah(currentTotal);
+  document.getElementById("statOrders").textContent = currentRows.length;
+  document.getElementById("statAvg").textContent = rupiah(currentAverage);
+  document.getElementById("chgTotal").textContent = growth(currentTotal, previousTotal);
+  document.getElementById("chgOrders").textContent = growth(currentRows.length, previousRows.length);
+  document.getElementById("chgAvg").textContent = growth(currentAverage, previousAverage);
 }
 
 const predSelect = document.getElementById("predSelect");
@@ -42,19 +59,81 @@ for (let i = 1; i <= 30; i++) {
 
 function applyPrediction() {
   const i = Number(predSelect.value);
-  const est = 4700000 + ((i * 5) % 13) * 100000;
-  const factor = est / 5200000;
   const dow = Number(predSelect.selectedOptions[0].dataset.dow);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setDate(start.getDate() - 29);
+  const rows = ownerTransactions().filter((transaction) => transaction.date >= dateInputKey(start) && transaction.date <= dateInputKey(today));
+  const totalsByDate = new Map();
+  rows.forEach((transaction) => totalsByDate.set(transaction.date, (totalsByDate.get(transaction.date) || 0) + Number(transaction.total || 0)));
+  const weekdayTotals = Array(7).fill(0);
+  const weekdayDays = Array(7).fill(0);
+  for (let offset = 0; offset < 30; offset++) {
+    const day = new Date(start);
+    day.setDate(day.getDate() + offset);
+    const weekday = (day.getDay() + 6) % 7;
+    weekdayTotals[weekday] += totalsByDate.get(dateInputKey(day)) || 0;
+    weekdayDays[weekday] += 1;
+  }
+  const prediction = weekdayTotals.map((total, index) => weekdayDays[index] ? total / weekdayDays[index] : 0);
+  const est = prediction[dow] || 0;
+  const max = Math.max(250000, Math.ceil(Math.max(...prediction) / 250000) * 250000);
   document.getElementById("predValue").textContent = rupiah(est);
-  renderChart(document.getElementById("predChart"), PRED_BASE.map((v) => Math.min(v * factor, 1100000)), { max: 1150000, lines: [250000, 500000, 1000000], pink: true, sel: dow });
+  renderChart(document.getElementById("predChart"), prediction, { max, lines: [max / 4, max / 2, max * 3 / 4], pink: true, sel: dow });
+}
+
+function renderActualChart() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(date.getDate() - 6 + index);
+    return date;
+  });
+  const totals = new Map();
+  ownerTransactions().forEach((transaction) => totals.set(transaction.date, (totals.get(transaction.date) || 0) + Number(transaction.total || 0)));
+  const values = days.map((date) => totals.get(dateInputKey(date)) || 0);
+  const max = Math.max(250000, Math.ceil(Math.max(...values) / 250000) * 250000);
+  renderChart(document.getElementById("actualChart"), values, {
+    max,
+    lines: [max / 4, max / 2, max * 3 / 4],
+    labels: days.map((date) => DAYS[(date.getDay() + 6) % 7]),
+  });
+}
+
+function renderPaymentSummary() {
+  const today = dateInputKey(new Date());
+  const rows = ownerTransactions().filter((transaction) => transaction.date === today);
+  const counts = { cash: 0, qris: 0, transfer: 0 };
+  rows.forEach((transaction) => {
+    if (transaction.paymentMethod === "Tunai") counts.cash++;
+    else if (transaction.paymentMethod === "QRIS") counts.qris++;
+    else counts.transfer++;
+  });
+  const share = (count) => rows.length ? `${Math.round(count / rows.length * 100)}%` : "0%";
+  document.getElementById("donutCount").textContent = rows.length;
+  document.getElementById("payTotal").textContent = rupiah(rows.reduce((sum, transaction) => sum + Number(transaction.total || 0), 0));
+  document.getElementById("paymentCashShare").textContent = share(counts.cash);
+  document.getElementById("paymentQrisShare").textContent = share(counts.qris);
+  document.getElementById("paymentTransferShare").textContent = share(counts.transfer);
+  const cashEnd = counts.cash / (rows.length || 1) * 100;
+  const qrisEnd = cashEnd + counts.qris / (rows.length || 1) * 100;
+  document.querySelector(".donut").style.background = rows.length
+    ? `conic-gradient(var(--maroon-2) 0 ${cashEnd}%, var(--pink) ${cashEnd}% ${qrisEnd}%, #e8ddd7 ${qrisEnd}% 100%)`
+    : "conic-gradient(#eee7e3 0 100%)";
+}
+
+function renderOwnerSummary() {
+  applyRange(selectedSummaryRange);
+  renderActualChart();
+  renderPaymentSummary();
+  if (predSelect.options.length) applyPrediction();
 }
 
 document.getElementById("rangeSelect").addEventListener("change", (e) => applyRange(e.target.value));
 predSelect.addEventListener("change", applyPrediction);
-
-renderChart(document.getElementById("actualChart"), ACTUAL, { max: 1150000, lines: [250000, 500000, 750000, 1000000] });
-applyRange("today");
-applyPrediction();
+renderOwnerSummary();
 
 const OWNER_PRODUCTS_KEY = "webkasir_products";
 const DEFAULT_PRODUCTS = [
@@ -81,6 +160,11 @@ function loadProducts() {
 
 function saveProducts(products) {
   localStorage.setItem(OWNER_PRODUCTS_KEY, JSON.stringify(products));
+  window.WebKasirSync.saveProducts(products).catch(() => showToast("Perubahan belum tersinkron. Pastikan server kasir berjalan."));
+}
+
+function isValidProductPhoto(photo) {
+  return typeof photo === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(photo);
 }
 
 function localDateLabel(date = new Date()) {
@@ -104,6 +188,73 @@ function readAdminRecoveryRequests() {
     const requests = JSON.parse(localStorage.getItem("webkasir_admin_recovery_requests") || "[]");
     return Array.isArray(requests) ? requests : [];
   } catch (e) { return []; }
+}
+
+function readTransactionDeleteRequests() {
+  try {
+    const requests = JSON.parse(localStorage.getItem(TRANSACTION_DELETE_REQUESTS_KEY) || "[]");
+    return Array.isArray(requests) ? requests : [];
+  } catch (error) { return []; }
+}
+
+function renderTransactionDeleteRequests() {
+  const panel = document.getElementById("transactionDeleteRequestPanel");
+  const list = document.getElementById("transactionDeleteRequestList");
+  if (!panel || !list) return;
+  const requests = readTransactionDeleteRequests()
+    .filter((request) => request.status === "pending")
+    .sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
+  panel.hidden = requests.length === 0;
+  document.getElementById("transactionDeleteRequestCount").textContent = `${requests.length.toLocaleString("id-ID")} permintaan`;
+  const transactions = ownerTransactions();
+  list.innerHTML = requests.map((request) => {
+    const transaction = transactions.find((item) => item.id === request.transactionId);
+    const time = request.requestedAt ? new Date(request.requestedAt).toLocaleString("id-ID") : "Waktu tidak diketahui";
+    const summary = transaction ? (transaction.items || []).map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ""}`).join(", ") : "Pesanan sudah tidak ditemukan";
+    const total = transaction ? rupiah(transaction.total) : "—";
+    return `<article class="employee-pending-card"><span class="employee-avatar">${escapeEmployeeHtml(String(request.requesterName || "K").trim().slice(0, 1).toUpperCase())}</span><span class="employee-pending-identity"><b>${escapeEmployeeHtml(request.requesterName || "Karyawan")} · ${escapeEmployeeHtml(request.transactionId)}</b><small>${escapeEmployeeHtml(request.requesterEmail)} · ${time}<br>${escapeEmployeeHtml(summary)} · ${total}</small></span><button type="button" class="owner-primary-btn" data-transaction-delete-approve="${escapeEmployeeHtml(request.id)}" ${transaction ? "" : "disabled"}>Setujui &amp; hapus</button><button type="button" class="admin-delete-btn" data-transaction-delete-reject="${escapeEmployeeHtml(request.id)}">Tolak</button></article>`;
+  }).join("");
+}
+
+function openTransactionDeleteReview(requestId) {
+  const request = readTransactionDeleteRequests().find((item) => item.id === requestId && item.status === "pending");
+  const transaction = request && ownerTransactions().find((item) => item.id === request.transactionId);
+  if (!request || !transaction) return showToast("Pesanan tidak ditemukan. Tolak permintaan ini untuk menutupnya.");
+  const date = new Date(`${transaction.date}T${transaction.time}:00`).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+  const items = (transaction.items || []).map((item) => `<div class="owner-detail-item"><span><b>${escapeEmployeeHtml(item.name)}</b><small>${Number(item.qty) || 0} × ${rupiah(item.price)}</small></span><b>${rupiah((Number(item.qty) || 0) * (Number(item.price) || 0))}</b></div>`).join("");
+  const cashDetails = transaction.paymentMethod === "Tunai" ? `<div class="owner-detail-line"><span>Uang diterima</span><b>${rupiah(transaction.cashReceived)}</b></div><div class="owner-detail-line"><span>Kembalian</span><b>${rupiah(transaction.change)}</b></div>` : "";
+  const requestedAt = request.requestedAt ? new Date(request.requestedAt).toLocaleString("id-ID") : "Waktu tidak diketahui";
+  renderOwnerModal(`<div class="owner-modal-backdrop" data-owner-close></div><section class="owner-dialog transaction-delete-review" role="dialog" aria-modal="true" aria-labelledby="transactionDeleteReviewTitle"><header class="owner-dialog-heading"><div><h2 id="transactionDeleteReviewTitle">Tinjau penghapusan pesanan</h2><p>Periksa rincian sebelum menyetujui. Penghapusan akan memperbarui riwayat dan laporan penjualan.</p></div></header><div class="owner-delete-request-meta"><b>${escapeEmployeeHtml(request.requesterName || "Karyawan")}</b><span>${escapeEmployeeHtml(request.requesterEmail || "Email tidak tersedia")} · ${requestedAt}</span></div><div class="owner-transaction-review-title"><b>${escapeEmployeeHtml(transaction.id)}</b><span>${date} · ${escapeEmployeeHtml(transaction.time)}</span></div><div class="owner-detail-columns"><section><h3>RINCIAN PESANAN</h3>${items || "Tidak ada rincian menu."}<div class="owner-detail-total"><b>Total pesanan</b><b>${rupiah(transaction.total)}</b></div></section><section><h3>PEMBAYARAN</h3><div class="owner-detail-line"><span>Metode pembayaran</span><b>${escapeEmployeeHtml(transaction.paymentMethod)}</b></div><div class="owner-detail-line"><span>Status pembayaran</span><b>Diterima</b></div>${cashDetails}</section></div><p class="owner-form-error" id="transactionDeleteReviewError" role="alert"></p><footer class="owner-dialog-actions"><button type="button" class="owner-outline-btn" data-owner-close>Kembali</button><button type="button" class="admin-delete-btn" data-transaction-delete-confirm="${escapeEmployeeHtml(request.id)}">Setujui &amp; hapus pesanan</button></footer></section>`);
+}
+
+async function approveTransactionDeleteRequest(requestId) {
+  const button = document.querySelector("[data-transaction-delete-confirm]");
+  const error = document.getElementById("transactionDeleteReviewError");
+  const requests = readTransactionDeleteRequests();
+  const request = requests.find((item) => item.id === requestId && item.status === "pending");
+  const transactions = ownerTransactions();
+  const transaction = request && transactions.find((item) => item.id === request.transactionId);
+  if (!request || !transaction) {
+    if (error) error.textContent = "Pesanan ini sudah tidak tersedia. Tutup dialog dan tolak permintaan untuk menutupnya.";
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    await window.WebKasirSync.saveShared("webkasir_transactions", transactions.filter((item) => item.id !== request.transactionId));
+    request.status = "approved";
+    request.reviewedAt = new Date().toISOString();
+    request.reviewedBy = "pemilik";
+    await window.WebKasirSync.saveShared(TRANSACTION_DELETE_REQUESTS_KEY, requests);
+    closeOwnerModal();
+    renderOwnerHistory();
+    renderOwnerSummary();
+    renderFinance();
+    renderOwnerEmployees();
+    showToast(`Pesanan ${request.transactionId} dihapus setelah disetujui.`);
+  } catch (saveError) {
+    if (error) error.textContent = saveError.message || "Penghapusan belum tersinkron. Coba lagi saat server kasir terhubung.";
+    if (button) button.disabled = false;
+  }
 }
 
 function findOwnerRecoveryAccount(email) {
@@ -154,8 +305,9 @@ function escapeEmployeeHtml(value) {
 }
 
 function renderOwnerEmployees() {
-  const accounts = Object.entries(ownerUsers()).filter(([, user]) => user?.role === "karyawan");
-  const pending = accounts.filter(([, user]) => user.approved === false);
+  const allAccounts = Object.entries(ownerUsers()).filter(([, user]) => user && !user.deleted);
+  const accounts = allAccounts.filter(([, user]) => user.role === "karyawan");
+  const pending = allAccounts.filter(([, user]) => ["karyawan", "admin"].includes(user.role) && user.approved === false);
   const active = accounts.filter(([, user]) => user.approved !== false);
   const transactions = ownerTransactions();
   const employees = new Map();
@@ -173,16 +325,8 @@ function renderOwnerEmployees() {
     const email = String(transaction.employeeEmail || "").trim().toLowerCase();
     const name = String(transaction.employee || "Karyawan").trim();
     let employee = email ? byEmail.get(email) : null;
-    if (!employee) employee = byName.get(name.toLowerCase());
-    if (!employee) {
-      const key = `name:${name.toLowerCase()}`;
-      employee = employees.get(key);
-      if (!employee) {
-        employee = { email: "", name, orders: 0, sales: 0 };
-        employees.set(key, employee);
-        byName.set(name.toLowerCase(), employee);
-      }
-    }
+    if (!email) employee = byName.get(name.toLowerCase());
+    if (!employee) return;
     employee.orders += 1;
     employee.sales += Number(transaction.total) || 0;
   });
@@ -193,15 +337,32 @@ function renderOwnerEmployees() {
   document.getElementById("employeePendingLabel").textContent = `${pending.length.toLocaleString("id-ID")} akun`;
   document.getElementById("employeePendingList").innerHTML = pending.length ? pending.map(([email, user]) => {
     const safeEmail = escapeEmployeeHtml(email);
-    const safeName = escapeEmployeeHtml(user.name || "Karyawan baru");
-    const initials = escapeEmployeeHtml(String(user.name || "K").trim().split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase());
-    return `<article class="employee-pending-card"><span class="employee-avatar">${initials}</span><span class="employee-pending-identity"><b>${safeName}</b><small>${safeEmail}</small></span><span class="employee-pending-status">Menunggu</span><button type="button" class="owner-primary-btn" data-approve-employee="${safeEmail}">Verifikasi</button></article>`;
+    const roleLabel = user.role === "admin" ? "Admin" : "Karyawan";
+    const safeName = escapeEmployeeHtml(user.name || `${roleLabel} baru`);
+    const initials = escapeEmployeeHtml(String(user.name || roleLabel).trim().split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase());
+    return `<article class="employee-pending-card"><span class="employee-avatar">${initials}</span><span class="employee-pending-identity"><b>${safeName}</b><small>${safeEmail} · ${roleLabel}</small></span><span class="employee-pending-status">Menunggu</span><button type="button" class="owner-primary-btn" data-approve-employee="${safeEmail}">Verifikasi</button><button type="button" class="admin-delete-btn" data-delete-owner-account="${safeEmail}">Hapus</button></article>`;
   }).join("") : `<p class="employee-empty">Tidak ada akun baru yang menunggu verifikasi.</p>`;
+  renderTransactionDeleteRequests();
+  document.getElementById("employeeAccountRows").innerHTML = active.length ? active.map(([email, user]) => `
+    <tr><td><b>${escapeEmployeeHtml(user.name || "Karyawan")}</b></td><td>${escapeEmployeeHtml(email)}</td><td><span class="admin-active-status">Terverifikasi</span></td><td><button type="button" class="admin-delete-btn" data-delete-employee-account="${escapeEmployeeHtml(email)}">Hapus akun</button></td></tr>`).join("") : `<tr><td class="history-empty" colspan="4">Belum ada akun Karyawan yang terverifikasi.</td></tr>`;
   renderAdminRecoveryRequests();
 
   const leaderboard = [...employees.values()].sort((a, b) => b.orders - a.orders || b.sales - a.sales || a.name.localeCompare(b.name, "id"));
   document.getElementById("employeeLeaderboardRows").innerHTML = leaderboard.length ? leaderboard.map((employee, index) => `
     <tr><td><span class="employee-rank ${index < 3 ? `employee-rank-top employee-rank-${index + 1}` : ""}">${index + 1}</span></td><td><b>${escapeEmployeeHtml(employee.name)}</b>${employee.email ? `<small class="employee-email">${escapeEmployeeHtml(employee.email)}</small>` : ""}</td><td><b>${employee.orders.toLocaleString("id-ID")}</b></td><td><b>${rupiah(employee.sales)}</b></td></tr>`).join("") : `<tr><td class="history-empty" colspan="4">Belum ada karyawan atau transaksi tercatat.</td></tr>`;
+}
+
+function deleteOwnerAccount(email, allowedRoles) {
+  const normalizedEmail = String(email || "").toLowerCase();
+  const users = ownerUsers();
+  const user = users[normalizedEmail];
+  if (!user || !allowedRoles.includes(user.role)) return;
+  const roleLabel = user.role === "admin" ? "Admin" : "Karyawan";
+  if (!window.confirm(`Hapus akun ${roleLabel} ${user.name || normalizedEmail}? Akun tidak bisa masuk lagi. Riwayat transaksi tetap tersimpan.`)) return;
+  delete users[normalizedEmail];
+  localStorage.setItem("webkasir_users", JSON.stringify(users));
+  renderOwnerEmployees();
+  showToast(`Akun ${user.name || normalizedEmail} dihapus.`);
 }
 
 function dateInputKey(date) {
@@ -227,11 +388,11 @@ function renderOwnerHistory() {
 
 function renderOwnerProducts() {
   const q = document.getElementById("productSearch").value.trim().toLowerCase();
-  const products = loadProducts().filter((product) => (productFilter === "Semua" || product.category === productFilter) && product.name.toLowerCase().includes(q));
+  const products = loadProducts().filter((product) => (productFilter === "Semua" || product.category === productFilter) && String(product.name || "").toLowerCase().includes(q));
   document.getElementById("productCount").textContent = `${products.length} produk`;
   document.getElementById("productFooterCount").textContent = `Menampilkan ${products.length} produk`;
   document.getElementById("productRows").innerHTML = products.length ? products.map((product) => `
-    <tr><td><div class="owner-product-name"><span class="owner-product-thumb">${product.photo ? `<img src="${product.photo}" alt="" />` : product.icon || "🍽️"}</span><span><b>${product.name}</b><small>${product.description || ""}</small></span></div></td><td>${product.category}</td><td><b>${rupiah(product.price)}</b></td><td>${product.stock ?? 0} ${product.unit || "porsi"}</td><td>${product.updated || localDateLabel()}</td></tr>`).join("") : `<tr><td class="history-empty" colspan="5">Produk tidak ditemukan.</td></tr>`;
+    <tr><td><div class="owner-product-name"><span class="owner-product-thumb">${isValidProductPhoto(product.photo) ? `<img src="${product.photo}" alt="" />` : product.icon || "🍽️"}</span><span><b>${product.name}</b><small>${product.description || ""}</small></span></div></td><td>${product.category}</td><td><b>${rupiah(product.price)}</b></td><td>${product.stock ?? 0} ${product.unit || "porsi"}</td><td>${product.updated || localDateLabel()}</td><td><button class="admin-delete-btn product-delete-btn" type="button" data-product-delete="${escapeEmployeeHtml(product.id)}" aria-label="Hapus ${escapeEmployeeHtml(product.name)}">Hapus</button></td></tr>`).join("") : `<tr><td class="history-empty" colspan="6">Produk tidak ditemukan.</td></tr>`;
 }
 
 function readFinanceTransactions() {
@@ -366,9 +527,14 @@ function renderCropDialog() {
 
 function initializeCrop() {
   const stage = document.getElementById("cropStage");
-  cropState.stageWidth = stage.clientWidth;
-  cropState.stageHeight = stage.clientHeight;
-  cropState.baseScale = Math.max(cropState.stageWidth / cropState.naturalWidth, cropState.stageHeight / cropState.naturalHeight);
+  const bounds = stage.getBoundingClientRect();
+  cropState.stageWidth = Math.round(bounds.width || stage.clientWidth || 480);
+  cropState.stageHeight = Math.round(bounds.height || stage.clientHeight || 310);
+  if (!cropState.naturalWidth || !cropState.naturalHeight) {
+    showToast("Foto tidak dapat dibaca. Pilih gambar PNG atau JPG lain.");
+    return;
+  }
+  cropState.baseScale = Math.min(cropState.stageWidth / cropState.naturalWidth, cropState.stageHeight / cropState.naturalHeight);
   cropState.zoom = 1;
   cropState.offsetX = 0;
   cropState.offsetY = 0;
@@ -395,16 +561,60 @@ function layoutCropImage() {
 }
 
 function useCroppedPhoto() {
+  if (!cropState?.image || !cropState.naturalWidth || !cropState.naturalHeight) {
+    showToast("Foto belum selesai dimuat. Pilih atau buka ulang fotonya.");
+    return;
+  }
+  const stage = document.getElementById("cropStage");
+  const bounds = stage?.getBoundingClientRect();
+  cropState.stageWidth = Math.max(1, Math.round(cropState.stageWidth || bounds?.width || 480));
+  cropState.stageHeight = Math.max(1, Math.round(cropState.stageHeight || bounds?.height || 310));
+  if (!Number.isFinite(cropState.scale) || cropState.scale <= 0) {
+    cropState.baseScale = Math.min(cropState.stageWidth / cropState.naturalWidth, cropState.stageHeight / cropState.naturalHeight);
+    cropState.zoom = Number(cropState.zoom) || 1;
+    layoutCropImage();
+  }
   const canvas = document.createElement("canvas");
   canvas.width = 640;
-  canvas.height = Math.round(640 * cropState.stageHeight / cropState.stageWidth);
+  canvas.height = Math.max(1, Math.round(640 * cropState.stageHeight / cropState.stageWidth));
   const ctx = canvas.getContext("2d");
-  const sx = Math.max(0, -cropState.left / cropState.scale);
-  const sy = Math.max(0, -cropState.top / cropState.scale);
-  const sw = cropState.stageWidth / cropState.scale;
-  const sh = cropState.stageHeight / cropState.scale;
-  ctx.drawImage(cropState.image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  productDraft.photo = canvas.toDataURL("image/jpeg", .86);
+  if (!ctx) {
+    if (isValidProductPhoto(cropState.src)) {
+      productDraft.photo = cropState.src;
+      productDraft.photoName = cropState.fileName;
+      renderProductForm();
+    } else {
+      showToast("Foto tidak dapat diproses oleh browser ini.");
+    }
+    return;
+  }
+  ctx.fillStyle = "#fffdf9";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const outputScale = canvas.width / cropState.stageWidth;
+  try {
+    ctx.drawImage(
+      cropState.image,
+      cropState.left * outputScale,
+      cropState.top * outputScale,
+      cropState.renderedWidth * outputScale,
+      cropState.renderedHeight * outputScale,
+    );
+  } catch (error) {
+    if (isValidProductPhoto(cropState.src)) {
+      productDraft.photo = cropState.src;
+      productDraft.photoName = cropState.fileName;
+      renderProductForm();
+    } else {
+      showToast("Foto tidak dapat dipotong. Pilih gambar lain lalu coba lagi.");
+    }
+    return;
+  }
+  const photo = canvas.toDataURL("image/jpeg", .86);
+  if (!isValidProductPhoto(photo)) {
+    showToast("Foto gagal diproses. Pilih gambar lain lalu coba kembali.");
+    return;
+  }
+  productDraft.photo = photo;
   productDraft.photoName = cropState.fileName;
   renderProductForm();
 }
@@ -424,7 +634,7 @@ function saveNewProduct() {
   if (!productDraft.name.trim()) { error.textContent = "Nama produk wajib diisi."; return; }
   if (!productDraft.category) { error.textContent = "Pilih kategori produk."; return; }
   if (!(Number(productDraft.price) > 0)) { error.textContent = "Masukkan harga produk yang valid."; return; }
-  if (!productDraft.photo) { error.textContent = "Pilih foto produk terlebih dahulu."; return; }
+  if (!isValidProductPhoto(productDraft.photo)) { error.textContent = "Pilih foto produk dan pastikan pratinjau gambar berhasil dibuat."; return; }
   const products = loadProducts();
   products.unshift({ id: `p-${Date.now()}`, name: productDraft.name.trim(), description: productDraft.description.trim(), category: productDraft.category, price: Number(productDraft.price), stock: 0, unit: productDraft.category === "Minuman" ? "gelas" : "porsi", updated: localDateLabel(), photo: productDraft.photo });
   saveProducts(products);
@@ -461,6 +671,18 @@ document.getElementById("ownerHistoryRows").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.matches("[data-owner-transaction]")) e.target.click();
 });
 document.getElementById("productSearch").addEventListener("input", renderOwnerProducts);
+document.getElementById("productRows").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-product-delete]");
+  if (!button) return;
+  const productId = button.dataset.productDelete;
+  const products = loadProducts();
+  const product = products.find((item) => String(item.id) === productId);
+  if (!product) return;
+  if (!window.confirm(`Hapus produk “${product.name}”? Produk ini tidak dapat dipulihkan.`)) return;
+  saveProducts(products.filter((item) => String(item.id) !== productId));
+  renderOwnerProducts();
+  showToast(`Produk ${product.name} dihapus.`);
+});
 document.getElementById("productFilters").addEventListener("click", (e) => {
   const filter = e.target.closest("[data-product-filter]");
   if (!filter) return;
@@ -470,6 +692,11 @@ document.getElementById("productFilters").addEventListener("click", (e) => {
 });
 document.getElementById("addProductButton").addEventListener("click", openProductForm);
 document.getElementById("ownerModal").addEventListener("click", (e) => {
+  const deleteConfirm = e.target.closest("[data-transaction-delete-confirm]");
+  if (deleteConfirm) {
+    void approveTransactionDeleteRequest(deleteConfirm.dataset.transactionDeleteConfirm);
+    return;
+  }
   const action = e.target.closest("[data-owner-action]")?.dataset.ownerAction;
   if (e.target.closest("[data-owner-close]")) return closeOwnerModal();
   if (action === "browse") return document.getElementById("productPhotoInput").click();
@@ -602,11 +829,13 @@ document.getElementById("ownerModal").addEventListener("pointermove", (e) => {
 document.getElementById("ownerModal").addEventListener("pointerup", () => { if (cropState) cropState.dragging = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("ownerModal").classList.contains("is-open")) closeOwnerModal(); });
 document.getElementById("employeePendingList").addEventListener("click", (e) => {
+  const deleteButton = e.target.closest("[data-delete-owner-account]");
+  if (deleteButton) return deleteOwnerAccount(deleteButton.dataset.deleteOwnerAccount, ["admin", "karyawan"]);
   const button = e.target.closest("[data-approve-employee]");
   if (!button) return;
   const email = button.dataset.approveEmployee.toLowerCase();
   const users = ownerUsers();
-  if (!users[email] || users[email].role !== "karyawan" || users[email].approved !== false) return;
+  if (!users[email] || !["karyawan", "admin"].includes(users[email].role) || users[email].approved !== false) return;
   users[email].approved = true;
   localStorage.setItem("webkasir_users", JSON.stringify(users));
   renderOwnerEmployees();
@@ -627,6 +856,32 @@ document.getElementById("adminRecoveryList").addEventListener("click", (event) =
   localStorage.setItem("webkasir_admin_recovery_requests", JSON.stringify(requests));
   renderAdminRecoveryRequests();
   showToast("Permintaan pemulihan Admin ditolak.");
+});
+document.getElementById("employeeAccountRows").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-delete-employee-account]");
+  if (button) deleteOwnerAccount(button.dataset.deleteEmployeeAccount, ["karyawan"]);
+});
+document.getElementById("transactionDeleteRequestList").addEventListener("click", async (event) => {
+  const approveButton = event.target.closest("[data-transaction-delete-approve]");
+  const rejectButton = event.target.closest("[data-transaction-delete-reject]");
+  if (!approveButton && !rejectButton) return;
+  const requestId = approveButton?.dataset.transactionDeleteApprove || rejectButton.dataset.transactionDeleteReject;
+  const requests = readTransactionDeleteRequests();
+  const request = requests.find((item) => item.id === requestId && item.status === "pending");
+  if (!request) return;
+  if (approveButton) {
+    return openTransactionDeleteReview(requestId);
+  }
+  request.status = "rejected";
+  request.reviewedAt = new Date().toISOString();
+  request.reviewedBy = "pemilik";
+  try {
+    await window.WebKasirSync.saveShared(TRANSACTION_DELETE_REQUESTS_KEY, requests);
+    renderOwnerEmployees();
+    showToast(`Permintaan hapus pesanan ${request.transactionId} ditolak.`);
+  } catch (error) {
+    showToast(error.message || "Keputusan belum tersinkron. Coba lagi saat server kasir terhubung.");
+  }
 });
 document.getElementById("ownerModal").addEventListener("submit", async (event) => {
   if (event.target.id !== "ownerAdminRecoveryForm") return;
@@ -724,11 +979,13 @@ window.addEventListener("ownerviewshow", (e) => {
   if (e.detail === "employees") renderOwnerEmployees();
 });
 window.addEventListener("storage", (e) => {
+  if (e.key === OWNER_PRODUCTS_KEY) renderOwnerProducts();
   if (["webkasir_transactions", "webkasir_expenses"].includes(e.key)) {
     renderFinance();
     renderOwnerHistory();
+    if (e.key === "webkasir_transactions") renderOwnerSummary();
   }
-  if (["webkasir_transactions", "webkasir_users", "webkasir_admin_recovery_requests"].includes(e.key)) renderOwnerEmployees();
+  if (["webkasir_transactions", "webkasir_users", "webkasir_admin_recovery_requests", TRANSACTION_DELETE_REQUESTS_KEY].includes(e.key)) renderOwnerEmployees();
 });
 window.addEventListener("focus", () => {
   renderFinance();
@@ -737,9 +994,45 @@ window.addEventListener("focus", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
+    renderOwnerSummary();
     renderFinance();
     renderOwnerHistory();
     renderOwnerEmployees();
+  }
+});
+window.WebKasirSync.loadState().then(async (state) => {
+  if (!state.productsInitialized) {
+    await window.WebKasirSync.saveProducts(loadProducts());
+  } else {
+    localStorage.setItem(OWNER_PRODUCTS_KEY, JSON.stringify(state.products || []));
+    renderOwnerProducts();
+  }
+  if (!state.transactionsInitialized) {
+    try {
+      await window.WebKasirSync.migrateTransactions(ownerTransactions());
+    } catch (error) {
+      if (error.message.includes("sudah tersimpan")) {
+        const latest = await window.WebKasirSync.loadState();
+        localStorage.setItem("webkasir_transactions", JSON.stringify(latest.transactions || []));
+      }
+    }
+  } else {
+    localStorage.setItem("webkasir_transactions", JSON.stringify(state.transactions || []));
+  }
+  renderFinance();
+  renderOwnerHistory();
+  renderOwnerSummary();
+}).catch(() => showToast("Server bersama tidak terhubung. Data ini hanya tersimpan di laptop ini."));
+window.WebKasirSync.poll((state) => {
+  if (state.productsInitialized) {
+    localStorage.setItem(OWNER_PRODUCTS_KEY, JSON.stringify(state.products || []));
+    renderOwnerProducts();
+  }
+  if (state.transactionsInitialized) {
+    localStorage.setItem("webkasir_transactions", JSON.stringify(state.transactions || []));
+    renderFinance();
+    renderOwnerHistory();
+    renderOwnerSummary();
   }
 });
 renderOwnerHistory();

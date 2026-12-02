@@ -1,137 +1,15 @@
 <!doctype html>
 <html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Masuk | Web Kasir</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,700;8..60,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <div class="bg-circle bg-circle--tr"></div>
-  <div class="bg-circle bg-circle--bl"></div>
-
-  <main class="page">
-    <section class="card" data-testid="login-card">
-      <div class="card__glow"></div>
-
-      <form class="login" id="loginForm" novalidate data-testid="login-form">
-        <h1 class="login__title">Masuk ke akun anda</h1>
-        <div class="title-line"><span></span><i></i><span></span></div>
-
-        <label class="label" for="loginEmail">Email</label>
-        <div class="field">
-          <svg class="field__icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>
-          <input id="loginEmail" type="email" placeholder="Masukkan Email" autocomplete="email" data-testid="login-email-input" />
-        </div>
-
-        <label class="label" for="loginPassword">Kata sandi</label>
-        <div class="field">
-          <svg class="field__icon" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-          <input id="loginPassword" type="password" placeholder="Masukkan Password" autocomplete="current-password" data-testid="login-password-input" />
-          <button type="button" class="eye" data-target="loginPassword" aria-label="Tampilkan kata sandi" data-testid="login-password-toggle">
-            <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-        </div>
-
-        <div class="row">
-          <label class="check">
-            <input type="checkbox" id="remember" data-testid="login-remember-checkbox" />
-            <span>Ingat saya</span>
-          </label>
-          <a href="#" class="link-bold" id="forgotLink" data-testid="login-forgot-link">Lupa kata sandi?</a>
-        </div>
-
-        <p class="error" id="loginError" data-testid="login-error"></p>
-
-        <button type="submit" class="btn-login" data-testid="login-submit-button">
-          <span>Masuk</span>
-          <svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-        </button>
-
-        <p class="switch">Belum punya akun? <a href="#" id="openRegister" data-testid="open-register-link">Daftar</a></p>
-      </form>
-
-      <div class="poster" data-testid="login-poster">
-        <img src="https://customer-assets-wrfwihn1.emergentagent.net/job_40fb20d7-49a1-4163-a836-7f3032c12a2c/artifacts/5f7a1a4eb87efc96_poster-icon-login-capstone.png" alt="Web Kasir - Ayam Goreng Bawang Putih Bu Ningsih" />
-      </div>
-    </section>
-  </main>
-
-  <div class="overlay" id="forgotModal" aria-hidden="true" data-testid="forgot-modal">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="forgotTitle">
-      <h2 class="modal__title" id="forgotTitle">Lupa kata sandi?</h2>
-      <p class="modal__sub" id="forgotModalSub">Kirim permintaan pemulihan. Admin akan memverifikasi identitasmu sebelum membantu mengatur ulang kata sandi.</p>
-      <form id="forgotForm" novalidate>
-        <label class="m-label" for="forgotEmail">Email akun</label>
-        <div class="m-field"><svg class="field__icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg><input id="forgotEmail" type="email" placeholder="nama@email.com" autocomplete="email" required /></div>
-        <p class="forgot-help">Setelah mengirim permintaan, hubungi admin untuk verifikasi.</p>
-        <p class="error error--modal" id="forgotError" role="alert"></p>
-        <button type="submit" class="btn-register">Kirim permintaan</button>
-        <button type="button" class="btn-register btn-register-secondary" id="closeForgot">Batal</button>
-      </form>
-    </div>
-  </div>
-
-  <div class="overlay" id="registerModal" aria-hidden="true" data-testid="register-modal">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="registerTitle">
-
-      <h2 class="modal__title" id="registerTitle">Buat akun baru</h2>
-      <p class="modal__sub">Isi data berikut untuk mulai menggunakan Web Kasir.</p>
-
-      <form id="registerForm" novalidate data-testid="register-form">
-        <label class="m-label" for="regName">Nama lengkap</label>
-        <div class="m-field">
-          <svg class="field__icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-          <input id="regName" type="text" placeholder="Nama kamu" data-testid="register-name-input" />
-        </div>
-
-        <label class="m-label" for="regEmail">Email</label>
-        <div class="m-field">
-          <svg class="field__icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>
-          <input id="regEmail" type="email" placeholder="nama@email.com" data-testid="register-email-input" />
-        </div>
-
-        <label class="m-label" for="regRole">Peran</label>
-        <div class="m-field">
-          <svg class="field__icon" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="1.5"/><path d="M9 4V2.8h6V4"/></svg>
-          <select id="regRole" data-testid="register-role-select">
-            <option value="" selected disabled>Pilih peran</option>
-            <option value="karyawan">Karyawan</option>
-            <option value="pemilik">Pemilik</option>
-            <option value="admin">Admin</option>
-          </select>
-          <svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-        </div>
-
-        <div id="adminPinGroup" hidden>
-          <label class="m-label" for="regAdminPin">PIN admin</label>
-          <div class="m-field">
-            <svg class="field__icon" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M9 15h.01M12 15h.01M15 15h.01"/></svg>
-            <input id="regAdminPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" placeholder="Buat PIN 6 digit" />
-          </div>
-        </div>
-
-        <label class="m-label" for="regPassword">Kata sandi</label>
-        <div class="m-field">
-          <svg class="field__icon" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-          <input id="regPassword" type="password" placeholder="••••••••" data-testid="register-password-input" />
-        </div>
-
-        <p class="error error--modal" id="registerError" data-testid="register-error"></p>
-
-        <button type="submit" class="btn-register" data-testid="register-submit-button">Buat Akun</button>
-
-        <p class="m-switch">Sudah punya akun? <a href="#" id="backToLogin" data-testid="back-to-login-link">Masuk</a></p>
-      </form>
-    </div>
-  </div>
-
-  <div class="toast" id="toast" data-testid="toast"></div>
-
-  <script src="auth.js"></script>
-  <script src="script.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Masuk | Web Kasir</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,700;8..60,800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/login.jsx"></script>
+  </body>
 </html>

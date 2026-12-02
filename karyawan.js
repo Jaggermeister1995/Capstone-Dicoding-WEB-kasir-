@@ -16,28 +16,33 @@ const MENU = [
   { id: "jukut", name: "Jukut Goreng", desc: "Sayur jukut goreng renyah", short: "Jukut goreng", price: 10000, cat: "Tambahan", img: plate(veg(86, 62) + veg(112, 68) + veg(100, 54)) },
 ];
 
+function isValidProductPhoto(photo) {
+  return typeof photo === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(photo);
+}
+
 function getMenuCatalog() {
-  let products = [];
+  let products = null;
   try {
-    const saved = JSON.parse(localStorage.getItem("webkasir_products") || "[]");
-    if (Array.isArray(saved)) products = saved;
+    const raw = localStorage.getItem("webkasir_products");
+    if (raw !== null) {
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved)) products = saved;
+    }
   } catch (e) {}
-  const catalog = MENU.map((item) => ({ ...item }));
-  products.forEach((product, index) => {
-    const existing = catalog.find((item) => item.name.toLowerCase() === String(product.name || "").toLowerCase());
+  if (products === null) return MENU.map((item) => ({ ...item }));
+  return products.map((product) => {
+    const existing = MENU.find((item) => item.name.toLowerCase() === String(product.name || "").toLowerCase());
     const description = product.description || existing?.desc || "";
-    const itemData = {
+    return {
+      id: product.id,
       name: product.name,
       desc: description,
       short: description,
       price: Number(product.price) || existing?.price || 0,
       cat: product.category || existing?.cat || "Makanan",
-      img: product.photo ? `<img src="${product.photo}" alt="${product.name}" />` : existing?.img || `<span>${product.icon || "🍽️"}</span>`,
+      img: isValidProductPhoto(product.photo) ? `<img src="${product.photo}" alt="${product.name}" />` : existing?.img || `<span>${product.icon || "🍽️"}</span>`,
     };
-    if (existing) Object.assign(existing, itemData);
-    else catalog.push({ id: product.id || `owner-product-${index}`, ...itemData });
   });
-  return catalog;
 }
 
 const cart = new Map();
@@ -63,8 +68,15 @@ function renderMenu() {
 
 function renderCart() {
   const catalog = getMenuCatalog();
-  const items = [...cart.entries()].map(([id, qty]) => ({ ...catalog.find((m) => m.id === id), qty }));
-  const total = items.reduce((s, it) => s + it.price * it.qty, 0);
+  const items = [...cart.entries()].map(([id, qty]) => {
+    const item = catalog.find((menu) => String(menu.id) === String(id));
+    if (!item) {
+      cart.delete(id);
+      return null;
+    }
+    return { ...item, price: Number(item.price) || 0, qty };
+  }).filter(Boolean);
+  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   document.getElementById("cartCount").textContent = `${items.length} menu dipilih`;
   document.getElementById("cartTotal").textContent = rupiah(total);
   document.getElementById("payBtn").disabled = items.length === 0;
@@ -78,13 +90,25 @@ function renderCart() {
     : `<div class="cart__empty">Belum ada menu dipilih.</div>`;
 }
 
+function removeUnavailableCartItems() {
+  const availableIds = new Set(getMenuCatalog().map((item) => item.id));
+  for (const id of cart.keys()) {
+    if (!availableIds.has(id)) cart.delete(id);
+  }
+}
+
 document.getElementById("menuGrid").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-add]");
   if (!btn) return;
   const id = btn.dataset.add;
+  const item = getMenuCatalog().find((menu) => String(menu.id) === String(id));
+  if (!item) {
+    renderMenu();
+    return showToast("Menu sudah berubah. Silakan pilih menu yang tersedia.");
+  }
   cart.set(id, (cart.get(id) || 0) + 1);
   renderCart();
-  showToast(`${getMenuCatalog().find((m) => m.id === id).name} ditambahkan.`);
+  showToast(`${item.name} ditambahkan.`);
 });
 
 document.getElementById("cartList").addEventListener("click", (e) => {
@@ -109,6 +133,7 @@ document.getElementById("chips").addEventListener("click", (e) => {
 
 document.getElementById("searchInput").addEventListener("input", renderMenu);
 window.addEventListener("storage", (e) => {
+  if (["webkasir_transactions", TRANSACTION_DELETE_REQUESTS_KEY].includes(e.key)) renderHistory();
   if (e.key === "webkasir_products") {
     renderMenu();
     renderCart();
@@ -132,6 +157,8 @@ let noncashMethod = "";
 let cashReceived = 0;
 let receiptAfterPayment = true;
 let paymentSuccessTimer;
+let paymentSuccessDeadline = 0;
+let pendingTransactionRequestId = null;
 
 function cartTotalAmount() {
   const catalog = getMenuCatalog();
@@ -153,8 +180,58 @@ function storedTransactions() {
   catch (e) { return []; }
 }
 
+const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
+
 function historyTransactions() {
-  return storedTransactions();
+  const session = currentEmployeeSession();
+  return storedTransactions().filter((transaction) => employeeOwnsTransaction(transaction, session));
+}
+
+function readTransactionDeleteRequests() {
+  try {
+    const requests = JSON.parse(localStorage.getItem(TRANSACTION_DELETE_REQUESTS_KEY) || "[]");
+    return Array.isArray(requests) ? requests : [];
+  } catch (error) { return []; }
+}
+
+function currentEmployeeSession() {
+  try { return JSON.parse(localStorage.getItem("webkasir_session") || "{}"); }
+  catch (error) { return {}; }
+}
+
+function employeeOwnsTransaction(transaction, session = currentEmployeeSession()) {
+  if (session.role !== "karyawan") return false;
+  const email = String(session.email || "").toLowerCase();
+  const transactionEmail = String(transaction.employeeEmail || "").toLowerCase();
+  if (transactionEmail) return transactionEmail === email;
+  return String(transaction.employee || "").trim().toLowerCase() === String(session.name || "").trim().toLowerCase();
+}
+
+async function requestTransactionDeletion(transactionId) {
+  const session = currentEmployeeSession();
+  const transaction = historyTransactions().find((item) => item.id === transactionId);
+  if (!transaction || !employeeOwnsTransaction(transaction, session)) return;
+  const requests = readTransactionDeleteRequests();
+  if (requests.some((request) => request.transactionId === transactionId && request.status === "pending")) return;
+  if (!window.confirm(`Kirim permintaan hapus pesanan ${transactionId}? Pesanan baru dihapus setelah disetujui Pemilik.`)) return;
+  requests.push({
+    id: `DEL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    transactionId,
+    requesterEmail: String(session.email || "").toLowerCase(),
+    requesterName: session.name || "Karyawan",
+    requestedAt: new Date().toISOString(),
+    status: "pending",
+  });
+  try {
+    await window.WebKasirSync.saveShared(TRANSACTION_DELETE_REQUESTS_KEY, requests);
+    renderHistory();
+    showToast("Permintaan hapus dikirim. Tunggu persetujuan Pemilik.");
+  } catch (error) {
+    requests.pop();
+    localStorage.setItem(TRANSACTION_DELETE_REQUESTS_KEY, JSON.stringify(requests));
+    renderHistory();
+    showToast(error.message || "Permintaan belum tersimpan. Coba lagi.");
+  }
 }
 
 function renderHistory() {
@@ -172,7 +249,15 @@ function renderHistory() {
   document.getElementById("historyDescription").textContent = isToday ? "Daftar ini hanya menampilkan transaksi hari ini." : "Daftar transaksi pada tanggal yang dipilih.";
   document.getElementById("historyRows").innerHTML = rows.length ? rows.map((transaction) => {
     const summary = transaction.items.map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ""}`).join(", ");
-    return `<tr data-testid="history-row-${transaction.id}" data-history-detail="${transaction.id}"><td>${transaction.time}</td><td><b>${transaction.id}</b></td><td>${summary}</td><td><span class="history-payment">${transaction.paymentMethod}</span></td><td><b>${rupiah(transaction.total)}</b></td><td><button class="history-detail-button" type="button" data-history-detail="${transaction.id}">Detail</button></td></tr>`;
+    const session = currentEmployeeSession();
+    const previousRequest = readTransactionDeleteRequests()
+      .filter((request) => request.transactionId === transaction.id && String(request.requesterEmail || "").toLowerCase() === String(session.email || "").toLowerCase())
+      .sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""))[0];
+    const pending = previousRequest?.status === "pending";
+    const deleteAction = employeeOwnsTransaction(transaction, session)
+      ? `<button class="history-delete-request" type="button" data-request-transaction-delete="${transaction.id}" ${pending ? "disabled" : ""}>${pending ? "Menunggu persetujuan" : previousRequest?.status === "rejected" ? "Ajukan lagi" : "Minta hapus"}</button>`
+      : "";
+    return `<tr data-testid="history-row-${transaction.id}" data-history-detail="${transaction.id}"><td>${transaction.time}</td><td><b>${transaction.id}</b></td><td>${summary}</td><td><span class="history-payment">${transaction.paymentMethod}</span></td><td><b>${rupiah(transaction.total)}</b></td><td><button class="history-detail-button" type="button" data-history-detail="${transaction.id}">Detail</button>${deleteAction}</td></tr>`;
   }).join("") : `<tr><td class="history-empty" colspan="6">Belum ada transaksi pada tanggal ini.</td></tr>`;
   document.getElementById("historyFooter").textContent = `Menampilkan ${rows.length} pesanan • ${isToday ? "Hari ini" : selectedDate}`;
 }
@@ -199,7 +284,6 @@ function openHistoryDetail(transactionId) {
 
 function saveCurrentTransaction() {
   const now = new Date();
-  const transactions = storedTransactions();
   let employee = "Karyawan";
   let employeeEmail = "";
   try {
@@ -207,15 +291,16 @@ function saveCurrentTransaction() {
     employee = session.name || employee;
     employeeEmail = session.email || "";
   } catch (e) {}
-  const latestNumber = transactions.reduce((max, transaction) => Math.max(max, Number(transaction.id?.replace("TRX-", "")) || 0), 291);
   const catalog = getMenuCatalog();
   const items = [...cart.entries()].map(([id, qty]) => {
     const item = catalog.find((menu) => menu.id === id);
     return { name: item.name, qty, price: item.price };
   });
   const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-  transactions.push({
-    id: `TRX-${String(latestNumber + 1).padStart(4, "0")}`,
+  pendingTransactionRequestId ||= `ORDER-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const clientRequestId = pendingTransactionRequestId;
+  const transaction = {
+    clientRequestId,
     date: localDateKey(now),
     time: now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false }),
     items,
@@ -226,20 +311,34 @@ function saveCurrentTransaction() {
     cashReceived: paymentMethod === "cash" ? cashReceived : 0,
     change: paymentMethod === "cash" ? Math.max(0, cashReceived - total) : 0,
     receipt: receiptAfterPayment,
+  };
+  window.WebKasirSync.createTransaction(transaction).catch(() => {});
+  return window.WebKasirSync.waitForTransaction(clientRequestId).then(() => {
+    pendingTransactionRequestId = null;
   });
-  localStorage.setItem("webkasir_transactions", JSON.stringify(transactions));
 }
 
 function closePaymentModal() {
   clearTimeout(paymentSuccessTimer);
+  paymentSuccessTimer = undefined;
+  paymentSuccessDeadline = 0;
   const modal = document.getElementById("paymentModal");
+  if (!modal) return;
   modal.classList.remove("is-open");
   modal.setAttribute("aria-hidden", "true");
   modal.innerHTML = "";
   document.body.classList.remove("payment-open");
 }
 
+function finishSavedOrder() {
+  if (!paymentSuccessDeadline) return;
+  closePaymentModal();
+  cart.clear();
+  renderCart();
+}
+
 function showSavedOrder() {
+  clearTimeout(paymentSuccessTimer);
   const modal = document.getElementById("paymentModal");
   modal.innerHTML = `
     <section class="saved-dialog" role="status" aria-live="polite" data-testid="payment-success">
@@ -249,12 +348,15 @@ function showSavedOrder() {
       <small>Menutup otomatis...</small>
       <div class="saved-progress"><span></span></div>
     </section>`;
-  paymentSuccessTimer = setTimeout(() => {
-    cart.clear();
-    renderCart();
-    closePaymentModal();
-  }, 2800);
+  paymentSuccessDeadline = Date.now() + 2800;
+  paymentSuccessTimer = setTimeout(finishSavedOrder, 2800);
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && paymentSuccessDeadline && Date.now() >= paymentSuccessDeadline) {
+    finishSavedOrder();
+  }
+});
 
 function renderPaymentModal(view = "payment") {
   const modal = document.getElementById("paymentModal");
@@ -313,7 +415,7 @@ document.getElementById("payBtn").addEventListener("click", () => {
   renderPaymentModal();
 });
 
-document.getElementById("paymentModal").addEventListener("click", (e) => {
+document.getElementById("paymentModal").addEventListener("click", async (e) => {
   const method = e.target.closest("[data-payment-method]");
   const action = e.target.closest("[data-payment-action]");
   if (e.target.closest("[data-payment-close]")) return closePaymentModal();
@@ -344,8 +446,18 @@ document.getElementById("paymentModal").addEventListener("click", (e) => {
       err.textContent = "Pilih QRIS atau Transfer terlebih dahulu.";
       return;
     }
-    saveCurrentTransaction();
-    showSavedOrder();
+    const originalLabel = action.textContent;
+    action.disabled = true;
+    action.textContent = "Menyimpan pesanan…";
+    try {
+      await saveCurrentTransaction();
+      showSavedOrder();
+    } catch (error) {
+      const paymentError = document.getElementById("paymentError");
+      if (paymentError) paymentError.textContent = error.message || "Pesanan belum tersimpan. Periksa koneksi ke server kasir lalu coba lagi.";
+      action.disabled = false;
+      action.textContent = originalLabel;
+    }
   }
 });
 
@@ -368,6 +480,12 @@ historyDateInput.value = localDateKey();
 historyDateInput.addEventListener("change", renderHistory);
 window.addEventListener("historyviewshow", renderHistory);
 document.getElementById("historyRows").addEventListener("click", (e) => {
+  const requestButton = e.target.closest("[data-request-transaction-delete]");
+  if (requestButton) {
+    e.stopPropagation();
+    void requestTransactionDeletion(requestButton.dataset.requestTransactionDelete);
+    return;
+  }
   const detail = e.target.closest("[data-history-detail]");
   if (detail) openHistoryDetail(detail.dataset.historyDetail);
 });
@@ -394,3 +512,21 @@ document.addEventListener("keydown", (e) => {
 
 renderMenu();
 renderCart();
+window.WebKasirSync.loadState().then((state) => {
+  if (state.productsInitialized) {
+    localStorage.setItem("webkasir_products", JSON.stringify(state.products || []));
+    removeUnavailableCartItems();
+    renderMenu();
+    renderCart();
+  }
+  if (state.transactionsInitialized) localStorage.setItem("webkasir_transactions", JSON.stringify(state.transactions || []));
+}).catch(() => {});
+window.WebKasirSync.poll((state) => {
+  if (state.productsInitialized) {
+    localStorage.setItem("webkasir_products", JSON.stringify(state.products || []));
+    removeUnavailableCartItems();
+    renderMenu();
+    renderCart();
+  }
+  if (state.transactionsInitialized) localStorage.setItem("webkasir_transactions", JSON.stringify(state.transactions || []));
+});
