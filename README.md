@@ -104,22 +104,22 @@ Hasil build tersedia di folder `dist`.
 ## Struktur proyek
 
 ```text
-├── index.html                 # Halaman masuk dan pendaftaran
-├── karyawan.html              # Halaman Karyawan
-├── pemilik.html               # Halaman Pemilik
-├── admin.html                 # Halaman Admin
-├── src/                        # Entry React dan template halaman
+├── index.html                 # Satu entry HTML aplikasi
+├── src/main.jsx                # Mount React
+├── src/App.jsx                 # Pemilih halaman lewat hash route
+├── src/pages/                  # Halaman login, Pemilik, Karyawan, dan Admin
 ├── auth.js                     # Verifikasi kata sandi dan PIN
-├── script.js                   # Masuk, daftar, dan pemulihan akun
-├── karyawan.js                 # Pesanan dan riwayat Karyawan
-├── pemilik.js                  # Produk, laporan, dan persetujuan Pemilik
-├── admin.js                    # Pengelolaan akun Admin
 ├── data-sync.js                # Sinkronisasi browser dengan API
 ├── api-server.js               # API dan penyimpanan data bersama
 ├── data/shared-store.json      # Data bersama saat aplikasi berjalan
-├── app.css                     # Gaya halaman aplikasi
+├── app.css                     # Gaya dashboard
+├── src/login-tailwind.css      # Utility Tailwind untuk login (tanpa Preflight global)
 └── vite.config.js              # Konfigurasi Vite dan HTTPS lokal
 ```
+
+### Tombol
+
+Gunakan komponen bersama `src/components/shared/Button.jsx` untuk tombol React. Atur nama dan tampilan lewat prop, misalnya `<Button name="simpan_button" variant="primary">Simpan</Button>`. Varian yang tersedia: `primary`, `secondary`, `danger`, dan `neutral`.
 
 ## Catatan keamanan
 
