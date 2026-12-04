@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ringkasan penjualan - Bu Ningsih</title>
+<style>
+  :root{
+    --nasi:#F5F6F0; --kertas:#FFFFFF; --tinta:#16241C; --redup:#5B6A60; --garis:#D5DACB;
+    --daun:#2F6B3F; --daun-muda:#DCEBD9; --kunyit:#E3A820; --sambal:#B8321C; --sambal-muda:#F8E3DE;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--nasi);color:var(--tinta);font:16px/1.55 var(--sans)}
+  button,input,select{font:inherit;color:inherit}
+  :focus-visible{outline:3px solid var(--kunyit);outline-offset:2px}
+  header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;
+    padding:18px clamp(16px,4vw,40px);border-bottom:2px solid var(--tinta);background:var(--kertas)}
+  header h1{margin:0;font:700 1.25rem/1.2 var(--serif)}
+  header h1 small{display:block;font:400 .85rem var(--sans);color:var(--redup)}
+  .periode{display:flex;gap:0;border:1.5px solid var(--tinta);border-radius:6px;overflow:hidden}
+  .periode button{border:0;background:var(--kertas);padding:8px 14px;cursor:pointer;border-right:1px solid var(--garis)}
+  .periode button:last-child{border-right:0}
+  .periode button[aria-pressed=true]{background:var(--tinta);color:var(--kertas)}
+  main{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:1180px;margin:0 auto}
+  @media(min-width:960px){main{grid-template-columns:minmax(0,1fr) 380px}}
+  .laporan{padding:28px clamp(16px,4vw,40px) 48px}
+  .tanya{border-top:2px solid var(--tinta);background:var(--kertas);padding:24px clamp(16px,4vw,32px);display:flex;flex-direction:column}
+  @media(min-width:960px){.tanya{border-top:0;border-left:2px solid var(--tinta);position:sticky;top:0;height:100vh}}
+  .status{font-size:.85rem;color:var(--redup);margin:0 0 10px}
+  .status b{color:var(--tinta)}
+  .badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:.8rem;font-weight:600}
+  .badge.llm{background:var(--daun-muda);color:var(--daun)} .badge.rules{background:#FBF0CF;color:#7A5A00}
+  #ringkasan{font:400 clamp(1.3rem,2.6vw,1.65rem)/1.5 var(--serif);margin:0 0 24px;max-width:46ch}
+  .angka{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin:0 0 8px;border-top:1px solid var(--tinta);border-bottom:1px solid var(--garis)}
+  .angka div{padding:12px 16px 12px 0}
+  .angka dt{font-size:.85rem;color:var(--redup)} .angka dd{margin:0;font:700 1.5rem/1.3 var(--sans);font-variant-numeric:tabular-nums}
+  .catatan-angka{font-size:.82rem;color:var(--redup);margin:0 0 32px;max-width:70ch}
+  section{border-top:1px solid var(--tinta);padding:18px 0 8px;margin:0 0 20px}
+  section h2{margin:0 0 4px;font:700 1.05rem var(--sans)}
+  section .inti{margin:0 0 12px;font-weight:600;max-width:62ch}
+  section ul{margin:0 0 10px;padding-left:1.1em;max-width:66ch} li{margin:4px 0}
+  .bar{display:grid;grid-template-columns:minmax(100px,160px) 1fr minmax(96px,128px);gap:10px;align-items:center;margin:6px 0;font-size:.93rem}
+  .bar i{display:block;height:12px;background:var(--daun);border-radius:2px;min-width:2px}
+  .bar .lacak{background:var(--daun-muda);border-radius:2px}
+  .bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;font-size:.85rem}
+  .kanal{display:flex;height:22px;border-radius:3px;overflow:hidden;margin:6px 0 8px;border:1px solid var(--tinta)}
+  .kanal i{display:block;height:100%} .k-kios{background:var(--daun)} .k-online{background:var(--kunyit)} .k-unknown{background:repeating-linear-gradient(45deg,#fff,#fff 4px,var(--garis) 4px,var(--garis) 8px)}
+  .legenda{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.88rem;color:var(--redup);margin-bottom:10px}
+  .legenda b{color:var(--tinta)}
+  .rek{list-style:none;padding:0} .rek li{padding:10px 0;border-bottom:1px solid var(--garis)}
+  .rek strong{display:block} .prio{font-size:.8rem;font-weight:600;padding:0 7px;border-radius:99px;margin-right:6px}
+  .prio.tinggi{background:var(--sambal-muda);color:var(--sambal)} .prio.sedang{background:#FBF0CF;color:#7A5A00} .prio.rendah{background:var(--daun-muda);color:var(--daun)}
+  .peringatan{border-left:4px solid var(--sambal);background:var(--sambal-muda);padding:10px 14px;margin:0 0 20px;font-size:.92rem;max-width:70ch}
+  .peringatan ul{margin:6px 0 0;padding-left:1.1em}
+  .info{border-left:4px solid var(--kunyit);background:#FBF0CF;padding:10px 14px;margin:0 0 20px;font-size:.92rem;max-width:70ch}
+  .tanya h2{margin:0 0 12px;font:700 1.15rem var(--serif)}
+  #chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:4px 2px 12px;min-height:220px}
+  .msg{max-width:92%} .msg.u{align-self:flex-end;background:var(--tinta);color:var(--kertas);padding:8px 12px;border-radius:12px 12px 2px 12px}
+  .msg.a{align-self:flex-start;border-left:3px solid var(--daun);padding:2px 0 2px 12px}
+  .msg small{display:block;color:var(--redup);margin-top:4px;font-size:.78rem}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .chips button{border:1px solid var(--tinta);background:var(--kertas);border-radius:99px;padding:5px 12px;font-size:.88rem;cursor:pointer;text-align:left}
+  .chips button:hover{background:var(--daun-muda)}
+  form{display:flex;gap:8px;margin-top:6px}
+  form input{flex:1;min-width:0;padding:10px 12px;border:1.5px solid var(--tinta);border-radius:6px;background:var(--kertas)}
+  form button{padding:10px 16px;border:0;border-radius:6px;background:var(--daun);color:#fff;font-weight:600;cursor:pointer}
+  form button:disabled{opacity:.5;cursor:wait}
+  details{margin-top:24px;font-size:.88rem;color:var(--redup)} details pre{background:var(--kertas);border:1px solid var(--garis);padding:10px;overflow:auto;max-height:320px;font-size:.78rem;color:var(--tinta)}
+  details button{border:1px solid var(--garis);background:var(--kertas);border-radius:6px;padding:4px 10px;cursor:pointer}
+  @media(prefers-reduced-motion:no-preference){.memuat{animation:kedip 1.2s ease-in-out infinite}@keyframes kedip{50%{opacity:.45}}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ayam Bawang Putih Bu Ningsih<small>Ringkasan penjualan dan tanya jawab</small></h1>
+  <div class="periode" role="group" aria-label="Pilih periode" id="periode">
+    <button data-p="latest_day" aria-pressed="true">Hari terakhir</button>
+    <button data-p="previous_day" aria-pressed="false">Sebelumnya</button>
+    <button data-p="last_7_days" aria-pressed="false">7 hari</button>
+    <button data-p="all" aria-pressed="false">Semua</button>
+  </div>
+</header>
+<main>
+  <div class="laporan" aria-live="polite">
+    <p class="status" id="status">Menyusun ringkasan…</p>
+    <div id="info"></div>
+    <p id="ringkasan" class="memuat">&nbsp;</p>
+    <dl class="angka" id="angka"></dl>
+    <p class="catatan-angka" id="catatanAngka"></p>
+    <div id="peringatan"></div>
+    <section id="produk"></section>
+    <section id="kanal"></section>
+    <section id="rekomendasi"></section>
+    <details id="dev"><summary>Untuk tim pengembang</summary>
+      <p><button id="btnModel">Muat ulang daftar model Groq</button> <span id="modelInfo"></span></p>
+      <pre id="facts">Fakta mentah muncul di sini.</pre>
+    </details>
+  </div>
+  <aside class="tanya">
+    <h2>Tanya soal penjualan</h2>
+    <div id="chat" aria-live="polite"></div>
+    <div class="chips" id="chips"></div>
+    <form id="form"><input id="q" placeholder="Tulis pertanyaan, misalnya: menu apa yang paling laku?" maxlength="500" aria-label="Pertanyaan" autocomplete="off"><button id="kirim">Tanya</button></form>
+  </aside>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let periode = 'latest_day', apiKey = sessionStorage.getItem('apiKey') || '';
+
+/* semua teks dari server/LLM dimasukkan lewat textContent, tidak pernah innerHTML */
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+const rp = n => 'Rp' + Math.round(n).toLocaleString('id-ID');
+const pc = n => (Math.round(n*10)/10).toString().replace('.',',') + '%';
+
+async function api(path, opts={}){
+  const headers = {'Content-Type':'application/json', ...(apiKey?{'X-API-Key':apiKey}:{})};
+  const r = await fetch(path, {...opts, headers});
+  if(r.status===401){ apiKey = prompt('Layanan ini memakai kunci. Masukkan X-API-Key:')||''; sessionStorage.setItem('apiKey',apiKey); if(apiKey) return api(path,opts); }
+  if(!r.ok){ let d=''; try{ d=(await r.json()).detail }catch{} throw new Error(d || ('Server menjawab ' + r.status)); }
+  return r.json();
+}
+
+function bars(box, rows){
+  rows.forEach(([label, val, text]) => {
+    const row = el('div','bar'); row.append(el('span',null,label));
+    const lacak = el('div','lacak'); const i = el('i'); i.style.width = Math.max(val,0)+'%'; lacak.append(i);
+    row.append(lacak, el('span',null,text)); box.append(row);
+  });
+}
+function list(items){ const ul=el('ul'); items.forEach(t=>ul.append(el('li',null,t))); return ul; }
+
+function render(j){
+  const f = j.facts, r = f.ringkasan;
+  const st = $('#status'); st.replaceChildren();
+  st.append(el('b',null,j.period.label), document.createTextNode(' · '));
+  st.append(el('span','badge '+j.source, j.source==='llm' ? 'Ditulis AI' : 'Ringkasan otomatis'));
+  if(j.model) st.append(document.createTextNode(' ' + j.model));
+  if(j.cached) st.append(document.createTextNode(' · dari penyimpanan'));
+
+  const info = $('#info'); info.replaceChildren();
+  j.notices.forEach(n => info.append(el('div','info',n)));
+
+  const s = $('#ringkasan'); s.classList.remove('memuat'); s.textContent = j.insight.summary;
+
+  const a = $('#angka'); a.replaceChildren();
+  [['Porsi terjual', r.porsi], ['Transaksi', r.transaksi], ['Tercatat di buku', r.pendapatan_tercatat.teks], ['Estimasi total', r.pendapatan_estimasi_total.teks]]
+    .forEach(([k,v]) => { const d=el('div'); d.append(el('dt',null,k), el('dd',null,String(v))); a.append(d); });
+  $('#catatanAngka').textContent = 'Angka di atas dihitung langsung dari data, bukan oleh AI. Estimasi = nominal tercatat ditambah perkiraan untuk transaksi yang nominalnya tidak ditulis (porsi × harga tipikal menu).';
+
+  const w = $('#peringatan'); w.replaceChildren();
+  if(j.data_warnings.length){ const b=el('div','peringatan'); b.append(el('strong',null,'Catatan tentang data'), list(j.data_warnings)); w.append(b); }
+
+  const p = $('#produk'); p.replaceChildren(el('h2',null,'Produk'), el('p','inti',j.insight.product_insight.headline));
+  bars(p, f.produk.slice(0,5).map(x => [x.produk, x.porsi_pct, x.porsi + ' porsi · ' + pc(x.porsi_pct)]));
+  if(j.insight.product_insight.points.length) p.append(list(j.insight.product_insight.points));
+
+  const k = $('#kanal'); k.replaceChildren(el('h2',null,'Kios dan online'), el('p','inti',j.insight.channel_analysis.headline));
+  const nm = {kios:'Kios', online:'Online (Grab)', unknown:'Belum jelas'}, bar = el('div','kanal'), leg = el('div','legenda');
+  f.kanal.forEach(c => { if(c.porsi_pct>0){ const i=el('i','k-'+c.kanal); i.style.width=c.porsi_pct+'%'; i.title=nm[c.kanal]+' '+pc(c.porsi_pct); bar.append(i);} 
+    const b=el('span'); b.append(el('b',null,nm[c.kanal]+' '), document.createTextNode(c.porsi+' porsi, '+pc(c.porsi_pct))); leg.append(b); });
+  k.append(bar, leg);
+  if(j.insight.channel_analysis.points.length) k.append(list(j.insight.channel_analysis.points));
+
+  const rk = $('#rekomendasi'); rk.replaceChildren(el('h2',null,'Yang bisa dilakukan'));
+  const ul = el('ul','rek'); j.insight.recommendations.forEach(x => { const li=el('li'); const t=el('strong'); t.append(el('span','prio '+x.priority, x.priority), document.createTextNode(x.title)); li.append(t, el('span',null,x.detail)); ul.append(li); });
+  rk.append(ul);
+  $('#facts').textContent = JSON.stringify(f, null, 2);
+}
+
+async function muat(force=false){
+  $('#ringkasan').classList.add('memuat'); $('#status').textContent = 'Menyusun ringkasan…';
+  try{ render(await api('/v1/insights', {method:'POST', body:JSON.stringify({period:periode, include_facts:true, force_refresh:force})})); }
+  catch(e){ $('#status').textContent=''; $('#ringkasan').classList.remove('memuat'); $('#ringkasan').textContent='Ringkasan belum bisa dimuat. ' + e.message; }
+}
+
+document.querySelectorAll('#periode button').forEach(b => b.onclick = () => {
+  periode = b.dataset.p; document.querySelectorAll('#periode button').forEach(x => x.setAttribute('aria-pressed', x===b)); muat();
+});
+
+/* ---- tanya jawab ---- */
+const chat = $('#chat');
+const CONTOH = ['Apa produk yang paling banyak terjual hari ini?','Berapa perbandingan penjualan kios dan online?','Bagaimana kondisi penjualan minggu ini?','Apa yang perlu diperhatikan dari laporan penjualan?'];
+function chips(items){ const c=$('#chips'); c.replaceChildren(); items.forEach(t => { const b=el('button',null,t); b.type='button'; b.onclick=()=>tanya(t); c.append(b); }); }
+async function tanya(teks){
+  teks = (teks||'').trim(); if(!teks) return;
+  chat.append(el('div','msg u',teks)); $('#q').value=''; $('#kirim').disabled=true; chips([]);
+  const wait = el('div','msg a memuat','Mencari jawaban…'); chat.append(wait); chat.scrollTop=chat.scrollHeight;
+  try{
+    const j = await api('/v1/ask', {method:'POST', body:JSON.stringify({question:teks})});
+    wait.classList.remove('memuat'); wait.textContent = j.answer;
+    wait.append(el('small',null,(j.source==='llm' ? 'Dijawab AI' : 'Jawaban otomatis') + ' · ' + j.period.label + (j.notices.length ? ' · ' + j.notices[0] : '')));
+    chips(j.follow_ups.length ? j.follow_ups : CONTOH);
+  }catch(e){ wait.classList.remove('memuat'); wait.textContent='Pertanyaan belum bisa dijawab. ' + e.message; chips(CONTOH); }
+  $('#kirim').disabled=false; chat.scrollTop=chat.scrollHeight;
+}
+$('#form').onsubmit = e => { e.preventDefault(); tanya($('#q').value); };
+chat.append(el('div','msg a','Halo! Tanyakan apa saja soal penjualan. Saya menjawab dari catatan yang ada.'));
+chips(CONTOH);
+
+$('#btnModel').onclick = async () => {
+  try{ const m = await api('/v1/model?refresh=true'); $('#modelInfo').textContent = m.ai_enabled ? 'Urutan model: ' + m.candidates.join(' → ') : 'AI belum aktif (GROQ_API_KEY kosong).'; }
+  catch(e){ $('#modelInfo').textContent = e.message; }
+};
+muat();
+</script>
+</body>
+</html>

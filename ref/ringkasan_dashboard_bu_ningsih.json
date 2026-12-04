@@ -1,0 +1,74 @@
+{
+  "filter_kanal": "Semua",
+  "tgl_mulai": "Awal",
+  "tgl_akhir": "Akhir",
+  "total_penjualan": 2245000,
+  "jumlah_transaksi": 83,
+  "total_porsi": 126,
+  "rata_rata_transaksi": 27048,
+  "produk_terlaris": [
+    {
+      "nama_menu": "Nasi Ayam Jukut",
+      "total_terjual": 48,
+      "total_omzet": 960000
+    },
+    {
+      "nama_menu": "Nasi Ayam",
+      "total_terjual": 45,
+      "total_omzet": 765000
+    },
+    {
+      "nama_menu": "Ayam",
+      "total_terjual": 23,
+      "total_omzet": 299000
+    },
+    {
+      "nama_menu": "Nasi Ayam  Jukut",
+      "total_terjual": 3,
+      "total_omzet": 60000
+    },
+    {
+      "nama_menu": "Ayam + Jukut",
+      "total_terjual": 2,
+      "total_omzet": 40000
+    },
+    {
+      "nama_menu": "Nasi Ayam + Jukut",
+      "total_terjual": 2,
+      "total_omzet": 48000
+    },
+    {
+      "nama_menu": "Nasi + Ayam",
+      "total_terjual": 1,
+      "total_omzet": 18000
+    },
+    {
+      "nama_menu": "Nasi Ayam + Ayam",
+      "total_terjual": 1,
+      "total_omzet": 33000
+    },
+    {
+      "nama_menu": "Nasi Ayam + Nasi",
+      "total_terjual": 1,
+      "total_omzet": 22000
+    }
+  ],
+  "per_kanal": [
+    {
+      "kanal_penjualan": "Warung",
+      "jumlah_item": 106,
+      "omzet": 1859000
+    },
+    {
+      "kanal_penjualan": "Grab_Food",
+      "jumlah_item": 20,
+      "omzet": 386000
+    }
+  ],
+  "insight": {
+    "menu_paling_laris": "Nasi Ayam Jukut",
+    "kanal_terbesar": "Warung",
+    "hari_paling_ramai": "2026-11-04",
+    "saran_stok": "Prioritaskan kesiapan bahan baku untuk 'Nasi Ayam Jukut' terutama menjelang hari ramai."
+  }
+}

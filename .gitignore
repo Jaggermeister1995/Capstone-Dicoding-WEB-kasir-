@@ -1,5 +1,12 @@
+﻿.env
+**/.env
 node_modules/
-dist/
-data/
-certs/
-.env.local/
+**/node_modules/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/
+*.pyc
+.DS_Store
+
+ref/
