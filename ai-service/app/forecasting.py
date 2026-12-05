@@ -12,6 +12,21 @@ from .schemas import Transaction
 
 logger = logging.getLogger(__name__)
 
+TARGETS = ["total_porsi", "omzet_estimasi", "kebutuhan_ayam"]
+LAG_WARMUP = 7  # lag7 butuh 7 hari riwayat; baris awal dibuang saat latih/uji
+WMA_WEIGHTS = [0.5, 0.3, 0.2]  # bobot rata-rata tertimbang: hari TERBARU dulu
+
+
+def make_ridge(alpha: float = 1.0) -> Ridge:
+    return Ridge(alpha=alpha)
+
+
+def make_random_forest() -> RandomForestRegressor:
+    return RandomForestRegressor(n_estimators=50, max_depth=5, random_state=42)
+
+
+MODEL_FACTORIES = {"ridge": make_ridge, "random_forest": make_random_forest}
+
 
 def aggregate_daily(txs: list[Transaction], menu_dict: dict[str, dict]) -> pd.DataFrame:
     """Agregasi transaksi per tanggal dengan feature engineering."""
@@ -41,40 +56,67 @@ def aggregate_daily(txs: list[Transaction], menu_dict: dict[str, dict]) -> pd.Da
 
 
 def build_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Lag features & rolling mean."""
+    """Lag features & rolling mean.
+
+    `roll3` memakai 3 hari SEBELUM hari yang diprediksi (`shift(1)` dulu, baru rolling). Tanpa
+    `shift(1)` rata-ratanya ikut memuat nilai hari itu sendiri (kebocoran target) sehingga model
+    tampak lebih akurat dari kenyataan.
+    """
     df = df.copy()
-    for col in ["total_porsi", "omzet_estimasi", "kebutuhan_ayam"]:
+    for col in TARGETS:
         df[f"{col}_lag1"] = df[col].shift(1)
         df[f"{col}_lag7"] = df[col].shift(7)
-        df[f"{col}_roll3"] = df[col].rolling(3, min_periods=1).mean()
+        df[f"{col}_roll3"] = df[col].shift(1).rolling(3, min_periods=1).mean()
     return df.fillna(0)
 
 
-def train_model(df: pd.DataFrame, target: str) -> Ridge | RandomForestRegressor | None:
+def feature_columns(df_feat: pd.DataFrame) -> list[str]:
+    return ["day_of_week", "is_weekend"] + [c for c in df_feat.columns if "_lag" in c or "_roll" in c]
+
+
+# Model produksi: Random Forest. Dasar pemilihan (validasi berurutan, 20-30 seed, panjang data 24-200 hari;
+# lihat README "Perbandingan model prediksi"): Random Forest menang atau seri hampir di semua panjang data,
+# sedangkan Ridge(alpha=1) paling buruk pada data pendek (kalah dari baseline rata-rata tertimbang).
+# Aturan lama (Ridge bila < 30 baris, Random Forest bila >= 30) justru terbalik dari hasil itu.
+DEFAULT_MODEL = "random_forest"
+
+
+def train_model(df: pd.DataFrame, target: str, model_name: str | None = None) -> Ridge | RandomForestRegressor | None:
     """Train regression model."""
-    if len(df) < 7:
+    if len(df) < LAG_WARMUP:
         return None
     df_feat = build_features(df)
-    feature_cols = ["day_of_week", "is_weekend"] + [c for c in df_feat.columns if "_lag" in c or "_roll" in c]
-    X = df_feat[feature_cols].iloc[7:]  # skip first 7 days (lag7)
-    y = df_feat[target].iloc[7:]
+    cols = feature_columns(df_feat)
+    X = df_feat[cols].iloc[LAG_WARMUP:]  # buang 7 hari pertama (lag7 belum terisi)
+    y = df_feat[target].iloc[LAG_WARMUP:]
     if len(X) < 3:
         return None
-    model = Ridge(alpha=1.0) if len(X) < 30 else RandomForestRegressor(n_estimators=50, max_depth=5, random_state=42)
+    model = MODEL_FACTORIES[model_name or DEFAULT_MODEL]()
     model.fit(X, y)
     return model
 
 
 def fallback_weighted_avg(df: pd.DataFrame, target: str, is_weekend: bool) -> float:
-    """Fallback: weighted moving average berdasarkan weekday/weekend."""
+    """Fallback: rata-rata tertimbang berdasarkan weekday/weekend (hari terbaru berbobot terbesar)."""
     subset = df[df["is_weekend"] == (1 if is_weekend else 0)]
     if subset.empty:
         subset = df
     if len(subset) == 0:
         return 0.0
-    weights = [0.5, 0.3, 0.2][:len(subset)]
-    vals = subset[target].tail(len(weights)).values
+    n = min(len(subset), len(WMA_WEIGHTS))
+    vals = subset[target].tail(n).values[::-1]  # terbaru dulu
+    weights = WMA_WEIGHTS[:n]
     return float(sum(v * w for v, w in zip(vals, weights)) / sum(weights))
+
+
+def _row_features(history: pd.DataFrame, pred_date) -> tuple[pd.DataFrame, int, int]:
+    """Fitur untuk `pred_date` dari `history` (lag1 = hari terakhir yang diketahui)."""
+    dow = pred_date.weekday()
+    is_we = int(dow in (5, 6))
+    new_row = {"tanggal": pred_date, "day_of_week": dow, "is_weekend": is_we, **{t: 0.0 for t in TARGETS}}
+    work = pd.concat([history, pd.DataFrame([new_row])], ignore_index=True)
+    feat = build_features(work)
+    return feat.iloc[[-1]][feature_columns(feat)], dow, is_we
 
 
 def predict_days(txs: list[Transaction], menu_dict: dict[str, dict], days: int = 7) -> dict:
@@ -86,34 +128,31 @@ def predict_days(txs: list[Transaction], menu_dict: dict[str, dict], days: int =
     last_date = agg["tanggal"].max()
     unique_days = len(agg)
 
+    models = {t: train_model(agg, t) for t in TARGETS} if unique_days >= LAG_WARMUP else {}
+    use_regression = bool(models) and all(m is not None for m in models.values())
+
     predictions = []
-    if unique_days >= 7:
-        # Train models
-        model_omzet = train_model(agg, "omzet_estimasi")
-        model_porsi = train_model(agg, "total_porsi")
-        model_ayam = train_model(agg, "kebutuhan_ayam")
-
-        # Predict
-        df_feat = build_features(agg)
-        feature_cols = ["day_of_week", "is_weekend"] + [c for c in df_feat.columns if "_lag" in c or "_roll" in c]
-
+    if use_regression:
+        history = agg[["tanggal", "day_of_week", "is_weekend", *TARGETS]].reset_index(drop=True)
         for i in range(1, days + 1):
             pred_date = last_date + timedelta(days=i)
-            dow = pred_date.weekday()
-            is_we = int(dow in [5, 6])
-            # Simple: use last known lags
-            last_row = df_feat.iloc[-1]
-            feat = [dow, is_we] + [last_row[c] for c in feature_cols[2:]]
+            X, dow, is_we = _row_features(history, pred_date)
+            # prediksi tidak boleh negatif; hasilnya dipakai sebagai riwayat hari berikutnya (rekursif)
+            vals = {t: max(0.0, float(models[t].predict(X)[0])) for t in TARGETS}
+            history = pd.concat(
+                [history, pd.DataFrame([{"tanggal": pred_date, "day_of_week": dow, "is_weekend": is_we, **vals}])],
+                ignore_index=True,
+            )
             predictions.append({
                 "tanggal": pred_date.isoformat(),
                 "day_of_week": dow,
                 "is_weekend": bool(is_we),
-                "prediksi_omzet": int(model_omzet.predict([feat])[0]) if model_omzet else 0,
-                "prediksi_porsi": int(model_porsi.predict([feat])[0]) if model_porsi else 0,
-                "prediksi_kebutuhan_ayam": round(model_ayam.predict([feat])[0], 1) if model_ayam else 0,
+                "prediksi_omzet": int(vals["omzet_estimasi"]),
+                "prediksi_porsi": int(vals["total_porsi"]),
+                "prediksi_kebutuhan_ayam": round(vals["kebutuhan_ayam"], 1),
             })
     else:
-        # Fallback weighted avg
+        # Fallback weighted avg (data < 10 hari, atau model gagal dilatih)
         for i in range(1, days + 1):
             pred_date = last_date + timedelta(days=i)
             dow = pred_date.weekday()
@@ -127,24 +166,20 @@ def predict_days(txs: list[Transaction], menu_dict: dict[str, dict], days: int =
                 "prediksi_kebutuhan_ayam": round(fallback_weighted_avg(agg, "kebutuhan_ayam", is_we), 1),
             })
 
-    # Simple MAE on training set
+    # MAE pada data latih (in-sample). Akurasi pada data uji ada di README / `python -m app.model_evaluation`.
     mae_omzet, mae_porsi = None, None
-    if unique_days >= 7 and model_omzet:
+    if use_regression:
         df_feat = build_features(agg)
-        feature_cols = ["day_of_week", "is_weekend"] + [c for c in df_feat.columns if "_lag" in c or "_roll" in c]
-        X_train = df_feat[feature_cols].iloc[7:]
-        y_omzet = df_feat["omzet_estimasi"].iloc[7:]
-        y_porsi = df_feat["total_porsi"].iloc[7:]
-        pred_omzet = model_omzet.predict(X_train)
-        pred_porsi = model_porsi.predict(X_train)
-        mae_omzet = int(abs(y_omzet - pred_omzet).mean())
-        mae_porsi = int(abs(y_porsi - pred_porsi).mean())
+        X_train = df_feat[feature_columns(df_feat)].iloc[LAG_WARMUP:]
+        mae_omzet = int(abs(df_feat["omzet_estimasi"].iloc[LAG_WARMUP:] - models["omzet_estimasi"].predict(X_train)).mean())
+        mae_porsi = int(abs(df_feat["total_porsi"].iloc[LAG_WARMUP:] - models["total_porsi"].predict(X_train)).mean())
 
     return {
         "data_historis_hari": unique_days,
         "tanggal_terakhir": last_date.isoformat(),
-        "metode": "regression" if unique_days >= 7 else "weighted_avg",
+        "metode": "regression" if use_regression else "weighted_avg",
         "mae_omzet": mae_omzet,
         "mae_porsi": mae_porsi,
+        "mae_tipe": "in-sample" if use_regression else None,
         "prediksi": predictions,
     }
