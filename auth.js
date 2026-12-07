@@ -1,9 +1,5 @@
 (function () {
-  const demoUsers = {
-    "pemilik@demo.com": { name: "Razan", role: "pemilik", defaultPassword: "123456" },
-    "karyawan@demo.com": { name: "Razan", role: "karyawan", defaultPassword: "123456" },
-    "admin@demo.com": { name: "Admin Web Kasir", role: "admin", defaultPassword: "123456" },
-  };
+  const demoUsers = {};
 
   function toBase64(bytes) {
     let binary = "";

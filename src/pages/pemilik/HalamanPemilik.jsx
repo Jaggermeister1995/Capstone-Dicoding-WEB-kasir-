@@ -6,6 +6,9 @@ import HalamanRingkasan from "./HalamanRingkasan.jsx";
 import HalamanRiwayatKeuangan from "./HalamanRiwayatKeuangan.jsx";
 import AccountSettings from "../AccountSettings.jsx";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { refreshTransactionsFromSupabase } from "../../services/transactionStorage.js";
+import { initializeProductsInSupabase } from "../../services/supabaseProducts.js";
+import { clearServiceError, reportServiceError } from "../../services/serviceErrors.js";
 
 const titles = {
   summary: "Ringkasan Penjualan",
@@ -37,37 +40,21 @@ export default function HalamanPemilik() {
         await loadAuthRuntime();
         if (!active) return;
 
-        const state = await window.WebKasirSync.loadState();
-        if (!state.productsInitialized) {
-          const products = JSON.parse(localStorage.getItem("webkasir_products") || "[]");
-          await window.WebKasirSync.saveProducts(Array.isArray(products) ? products : []);
-        } else {
-          localStorage.setItem("webkasir_products", JSON.stringify(state.products || []));
+        await initializeProductsInSupabase();
+        localStorage.removeItem("webkasir_products");
+        try {
+          await window.WebKasirSync.clearLegacyProducts();
+        } catch {
+          reportServiceError("legacy-products", "Produk utama tetap ada di Supabase, tetapi salinan lama belum terhapus dari server kasir.", () => window.WebKasirSync.clearLegacyProducts().then(() => clearServiceError("legacy-products")));
+          if (active) setToast("Produk sudah di Supabase, tetapi salinan lama di server kasir belum terhapus.");
         }
-        if (!state.transactionsInitialized) {
-          const transactions = JSON.parse(localStorage.getItem("webkasir_transactions") || "[]");
-          try { await window.WebKasirSync.migrateTransactions(Array.isArray(transactions) ? transactions : []); }
-          catch (error) {
-            if (error.message.includes("sudah tersimpan")) {
-              const latest = await window.WebKasirSync.loadState();
-              localStorage.setItem("webkasir_transactions", JSON.stringify(latest.transactions || []));
-              window.dispatchEvent(new Event("webkasir-transactions-change"));
-            }
-          }
-        } else {
-          localStorage.setItem("webkasir_transactions", JSON.stringify(state.transactions || []));
-          window.dispatchEvent(new Event("webkasir-transactions-change"));
-        }
+        await refreshTransactionsFromSupabase({ force: true });
         window.WebKasirSync.poll((nextState) => {
           if (!active) return;
-          if (nextState.productsInitialized) localStorage.setItem("webkasir_products", JSON.stringify(nextState.products || []));
-          if (nextState.transactionsInitialized) {
-            localStorage.setItem("webkasir_transactions", JSON.stringify(nextState.transactions || []));
-            window.dispatchEvent(new Event("webkasir-transactions-change"));
-          }
         });
-      } catch {
-        if (active) setToast("Server bersama tidak terhubung. Data ini hanya tersimpan di laptop ini.");
+      } catch (error) {
+        reportServiceError("sync", "Data awal belum dapat dimuat dari server kasir atau Supabase. Periksa koneksi, lalu coba lagi.", () => window.location.reload());
+        if (active) setToast("Data belum dapat dimuat. Periksa koneksi server kasir dan Supabase.");
       }
     };
     startSync();

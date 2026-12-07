@@ -6,7 +6,7 @@ import DatePicker from "../../components/shared/DatePicker.jsx";
 import DeleteButton from "../../components/shared/ButtonDelete.jsx";
 import SaveButton from "../../components/shared/ButtonSave.jsx";
 import Tabel, { BarisRiwayatPemilik } from "../../components/shared/Tabel.jsx";
-import { readTransactions } from "../../services/transactionStorage.js";
+import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 
 const EXPENSES_KEY = "webkasir_expenses";
 const QRIS_KEY = "webkasir_qris";
@@ -110,8 +110,8 @@ export default function HalamanRiwayatKeuangan() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const unsubscribeTransactions = subscribeToTransactions(setTransactions);
     const refresh = () => {
-      setTransactions(readTransactions());
       setExpenses(readExpenses());
       setEmployeeAccounts(readEmployeeAccounts());
       setQrisImage(localStorage.getItem(QRIS_KEY) || DEFAULT_QRIS);
@@ -130,6 +130,7 @@ export default function HalamanRiwayatKeuangan() {
       window.removeEventListener("webkasir-transactions-change", onTransactionsChange);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      unsubscribeTransactions();
     };
   }, []);
 

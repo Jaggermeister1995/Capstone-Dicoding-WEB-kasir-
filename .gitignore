@@ -1,5 +1,30 @@
+# Dependencies
 node_modules/
+
+# Build output and caches
 dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local data and HTTPS certificates
 data/
 certs/
-.env.local/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Local editor, OS, and tool files
+.DS_Store
+._*
+.codex/
+.agents/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+AGENTS.md

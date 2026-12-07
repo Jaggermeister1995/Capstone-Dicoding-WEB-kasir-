@@ -1,26 +1,143 @@
-const TRANSACTION_STORAGE_KEY = "webkasir_transactions";
+import { supabase } from "../lib/supabaseClient.js";
+import { clearServiceError, reportServiceError } from "./serviceErrors.js";
+
+let transactionsCache = [];
+let refreshPromise = null;
+let refreshedAt = 0;
+let pollTimer = null;
+const subscribers = new Set();
+
+const channels = {
+  go_food: "GoFood",
+  gofood: "GoFood",
+  grab_food: "GrabFood",
+  grabfood: "GrabFood",
+  shopee_food: "ShopeeFood",
+  shopeefood: "ShopeeFood",
+};
+
+function normalizeRowPayment(value) {
+  const method = String(value || "").trim();
+  const normalized = method.toLowerCase();
+  if (normalized === "qris") return "QRIS";
+  if (normalized === "tunai") return "Tunai";
+  if (normalized === "transfer") return "Transfer";
+  if (["aplikasi online", "grab"].includes(normalized)) return "Aplikasi Online";
+  return method || "Tidak diketahui";
+}
+
+function transactionTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function missingEmployeeColumns(error) {
+  return /employee_email|employee_name|schema cache|column .* does not exist/i.test(error?.message || "");
+}
+
+function groupRows(rows) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const id = String(row.id_transaksi || row.id || "");
+    if (!id) continue;
+    const rawChannel = String(row.kanal_penjualan || "Warung").trim();
+    const normalizedChannel = rawChannel.toLowerCase();
+    const onlinePlatform = channels[normalizedChannel] || rawChannel;
+    const purchaseType = ["warung", "kios", "langsung", "reguler"].includes(normalizedChannel) ? "Reguler" : "Online";
+    const existing = grouped.get(id) || {
+      id,
+      clientRequestId: id,
+      date: row.tanggal,
+      time: transactionTime(row.created_at),
+      items: [],
+      total: 0,
+      employee: row.employee_name || "Karyawan",
+      employeeEmail: row.employee_email || "",
+      purchaseType,
+      onlinePlatform: purchaseType === "Online" ? onlinePlatform : "",
+      paymentMethod: normalizeRowPayment(row.metode_pembayaran),
+      cashReceived: 0,
+      change: 0,
+      receipt: true,
+    };
+    const quantity = Number(row.jumlah) || 0;
+    const unitPrice = Number(row.harga_satuan) || 0;
+    existing.items.push({ name: row.menu || "Menu", qty: quantity, price: unitPrice });
+    existing.total += Number(row.total) || quantity * unitPrice;
+    if (row.created_at && (!existing.createdAt || row.created_at > existing.createdAt)) existing.createdAt = row.created_at;
+    grouped.set(id, existing);
+  }
+  return [...grouped.values()].sort((a, b) => `${b.date || ""} ${b.time || ""}`.localeCompare(`${a.date || ""} ${a.time || ""}`));
+}
+
+function notifySubscribers() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("webkasir-transactions-change"));
+  for (const subscriber of subscribers) subscriber(transactionsCache);
+}
 
 export function readTransactions() {
-  try {
-    const transactions = JSON.parse(localStorage.getItem(TRANSACTION_STORAGE_KEY) || "[]");
-    return Array.isArray(transactions) ? transactions : [];
-  } catch {
-    return [];
-  }
+  return transactionsCache;
+}
+
+export async function refreshTransactionsFromSupabase({ force = false } = {}) {
+  if (!force && Date.now() - refreshedAt < 3000) return transactionsCache;
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const rows = [];
+    const pageSize = 1000;
+    let includeEmployeeFields = true;
+    for (let start = 0; ; start += pageSize) {
+      let query = supabase
+        .from("transaksi")
+        .select(includeEmployeeFields
+          ? "id_transaksi,tanggal,menu,jumlah,harga_satuan,total,kanal_penjualan,metode_pembayaran,created_at,employee_email,employee_name"
+          : "id_transaksi,tanggal,menu,jumlah,harga_satuan,total,kanal_penjualan,metode_pembayaran,created_at")
+        .order("created_at", { ascending: false })
+        .range(start, start + pageSize - 1);
+      let { data, error } = await query;
+      if (error && includeEmployeeFields && missingEmployeeColumns(error)) {
+        includeEmployeeFields = false;
+        ({ data, error } = await supabase
+          .from("transaksi")
+          .select("id_transaksi,tanggal,menu,jumlah,harga_satuan,total,kanal_penjualan,metode_pembayaran,created_at")
+          .order("created_at", { ascending: false })
+          .range(start, start + pageSize - 1));
+      }
+      if (error) throw new Error(`Gagal memuat transaksi dari Supabase: ${error.message}`);
+      rows.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+    transactionsCache = groupRows(rows);
+    refreshedAt = Date.now();
+    clearServiceError("transactions");
+    notifySubscribers();
+    return transactionsCache;
+  })().finally(() => { refreshPromise = null; });
+  return refreshPromise;
 }
 
 export function subscribeToTransactions(onChange) {
-  const refresh = (event) => {
-    if (event?.type === "storage" && event.key !== TRANSACTION_STORAGE_KEY) return;
-    onChange(readTransactions());
-  };
-
-  window.addEventListener("storage", refresh);
+  subscribers.add(onChange);
+  onChange(transactionsCache);
+  const refresh = () => refreshTransactionsFromSupabase({ force: true }).catch(() => {
+    reportServiceError("transactions", "Riwayat transaksi belum dapat dimuat. Periksa koneksi internet dan Supabase, lalu coba lagi.", refresh);
+  });
+  refresh();
+  if (!pollTimer) {
+    pollTimer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") refresh();
+    }, 10000);
+  }
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", refresh);
   return () => {
-    window.removeEventListener("storage", refresh);
+    subscribers.delete(onChange);
     window.removeEventListener("focus", refresh);
     document.removeEventListener("visibilitychange", refresh);
+    if (!subscribers.size && pollTimer) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
   };
 }

@@ -10,6 +10,8 @@ import { Tabel_Riwayat_karyawan } from "../../components/shared/Tabel.jsx";
 import { readProducts, subscribeToProducts } from "../../services/productStorage.js";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { saveSalesTransaction } from "../../services/supabaseSales.js";
+import { reportServiceError } from "../../services/serviceErrors.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const PRICE_KEYS = { GoFood: "priceGoFood", GrabFood: "priceGrabFood", ShopeeFood: "priceShopeeFood" };
@@ -90,20 +92,14 @@ export default function HalamanKaryawan() {
         await loadSyncRuntime();
         await loadAuthRuntime();
         if (!active) return;
-        const state = await window.WebKasirSync.loadState();
-        if (state.productsInitialized) {
-          localStorage.setItem("webkasir_products", JSON.stringify(state.products || []));
-          setProducts(readProducts());
-        }
-        if (state.transactionsInitialized) setTransactions(readTransactions());
-        window.WebKasirSync.poll((nextState) => {
+        window.WebKasirSync.poll(() => {
           if (!active) return;
-          if (nextState.productsInitialized) setProducts(readProducts());
-          if (nextState.transactionsInitialized) setTransactions(readTransactions());
           setDeleteRequests(readDeleteRequests());
         });
       } catch (error) {
-        if (active) setRuntimeError(error.message || "Halaman belum dapat tersambung ke layanan kasir.");
+        const message = "Halaman belum dapat tersambung ke server kasir. Periksa koneksi, lalu coba lagi.";
+        reportServiceError("sync", message, () => window.location.reload());
+        if (active) setRuntimeError(message);
       }
     })();
     return () => {
@@ -250,7 +246,6 @@ export default function HalamanKaryawan() {
     });
     const total = items.reduce((sum, item) => sum + item.qty * item.price, 0);
     const transaction = {
-      clientRequestId: `ORDER-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       date: dateKey(now),
       time: now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false }),
       items,
@@ -275,8 +270,11 @@ export default function HalamanKaryawan() {
     setPayment((current) => ({ ...current, submitting: true, error: "" }));
     const transaction = createTransaction();
     try {
-      window.WebKasirSync.createTransaction(transaction).catch(() => {});
-      await window.WebKasirSync.waitForTransaction(transaction.clientRequestId);
+      try {
+        await saveSalesTransaction(transaction);
+      } catch (error) {
+        throw new Error(`Pesanan belum tersimpan di Supabase. ${error.message}`);
+      }
       pendingTransactionRef.current = null;
       setPayment((current) => ({ ...current, view: "success", submitting: false }));
       paymentTimerRef.current = window.setTimeout(() => {

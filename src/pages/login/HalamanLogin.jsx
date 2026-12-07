@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { supabase } from "../../lib/supabaseClient.js";
+import { cancelPendingSignup, getAuthSignupStatus, resendSignupOtp, routeForRole, sendPasswordReset, setRecoveredPassword, signInWithProfile, signUpWithProfile, verifySignupOtp } from "../../services/supabaseAuth.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const RECOVERY_HELP = "Kirim permintaan pemulihan. Pemilik atau Admin akan memverifikasi identitasmu sebelum mengatur ulang kata sandi.";
 
-function readUsers() {
-  try { return JSON.parse(localStorage.getItem("webkasir_users") || "{}"); }
-  catch { return {}; }
+function readPendingOwnerSignup() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem("webkasir_pending_owner_signup") || "null");
+    if (value && typeof value === "object") return value;
+    const email = sessionStorage.getItem("webkasir_pending_owner_otp") || "";
+    return email ? { email, name: email.split("@")[0], role: "pemilik" } : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasPasswordRecoveryCallback() {
+  return window.location.hash.includes("type=recovery") || new URLSearchParams(window.location.search).get("type") === "recovery";
 }
 
 function Icon({ name, className = "ml-[11px] h-[15px] w-[15px] shrink-0 fill-none stroke-[#6f6668] [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round]" }) {
@@ -37,23 +47,6 @@ function ModalField({ id, label, icon, children }) {
   return <><label className="mb-1.5 block text-xs font-bold text-[#222]" htmlFor={id}>{label}</label><div className="relative mb-[14px] flex h-[38px] items-center rounded-[7px] border border-[#efebe7] bg-[#f8f5f2] transition-[border-color,box-shadow] focus-within:border-[#c9949c] focus-within:shadow-[0_0_0_3px_rgba(138,58,71,0.1)]"><Icon className="ml-[11px] size-[17px] shrink-0 fill-none stroke-[#77706f] [stroke-width:1.4] [stroke-linecap:round] [stroke-linejoin:round]" name={icon} />{children}</div></>;
 }
 
-function loadAuthRuntime() {
-  if (window.WebKasirAuth) return Promise.resolve(window.WebKasirAuth);
-  return new Promise((resolve, reject) => {
-    const existing = document.getElementById("webkasir-auth-runtime");
-    const script = existing || document.createElement("script");
-    if (!existing) {
-      script.id = "webkasir-auth-runtime";
-      script.src = "/auth.js";
-      script.async = true;
-    }
-    script.addEventListener("load", () => window.WebKasirAuth ? resolve(window.WebKasirAuth) : reject(new Error("Layanan akun belum siap.")), { once: true });
-    script.addEventListener("error", () => reject(new Error("Layanan akun gagal dimuat. Muat ulang halaman untuk mencoba lagi.")), { once: true });
-    if (!existing) document.body.append(script);
-    else if (window.WebKasirAuth) resolve(window.WebKasirAuth);
-  });
-}
-
 export default function HalamanLogin() {
   const savedEmail = localStorage.getItem("webkasir_email") || "";
   const [email, setEmail] = useState(savedEmail);
@@ -61,30 +54,62 @@ export default function HalamanLogin() {
   const [remember, setRemember] = useState(Boolean(savedEmail));
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
-  const [authReady, setAuthReady] = useState(Boolean(window.WebKasirAuth));
-  const [authError, setAuthError] = useState("");
-  const [dialog, setDialog] = useState("");
-  const [toast, setToast] = useState("");
+  const [dialog, setDialog] = useState(() => hasPasswordRecoveryCallback()
+    ? "forgot"
+    : sessionStorage.getItem("webkasir_pending_owner_otp") ? "owner-otp" : "");
+  const [toast, setToast] = useState(() => {
+    const message = sessionStorage.getItem("webkasir_auth_notice") || "";
+    sessionStorage.removeItem("webkasir_auth_notice");
+    return message;
+  });
   const [registerError, setRegisterError] = useState("");
+  const [ownerOtpEmail, setOwnerOtpEmail] = useState(() => sessionStorage.getItem("webkasir_pending_owner_otp") || "");
+  const [ownerOtp, setOwnerOtp] = useState("");
+  const [ownerOtpError, setOwnerOtpError] = useState("");
+  const [ownerOtpSubmitting, setOwnerOtpSubmitting] = useState(false);
+  const [ownerCancelSubmitting, setOwnerCancelSubmitting] = useState(false);
+  const [pendingOwnerSignup, setPendingOwnerSignup] = useState(readPendingOwnerSignup);
   const [forgotError, setForgotError] = useState("");
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
-  const [registerDraft, setRegisterDraft] = useState({ name: "", email: "", role: "", pin: "", password: "" });
+  const [recoveryMode, setRecoveryMode] = useState(hasPasswordRecoveryCallback);
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryConfirmation, setRecoveryConfirmation] = useState("");
+  const [registerDraft, setRegisterDraft] = useState(() => {
+    const pending = readPendingOwnerSignup();
+    return pending
+      ? { name: pending.name || "", email: pending.email || "", role: pending.role || "pemilik", password: "" }
+      : { name: "", email: "", role: "karyawan", password: "" };
+  });
   const [forgotEmail, setForgotEmail] = useState(savedEmail);
   const registerNameRef = useRef(null);
   const forgotEmailRef = useRef(null);
 
   useEffect(() => {
-    let active = true;
-    loadAuthRuntime().then(() => { if (active) setAuthReady(true); }).catch((error) => { if (active) setAuthError(error.message); });
-    return () => { active = false; };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+        setDialog("forgot");
+        setForgotError("");
+      }
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
     if (!dialog) return undefined;
     const focusTimer = window.setTimeout(() => {
-      (dialog === "register" ? registerNameRef.current : forgotEmailRef.current)?.focus();
+      const target = dialog === "register"
+        ? registerNameRef.current
+        : dialog === "owner-otp" ? document.getElementById("ownerSignupOtp")
+        : recoveryMode ? document.getElementById("recoveryPassword") : forgotEmailRef.current;
+      target?.focus();
     }, 100);
-    const onEscape = (event) => { if (event.key === "Escape") setDialog(""); };
+    const onEscape = (event) => {
+      if (event.key !== "Escape") return;
+      if (dialog === "owner-otp") returnToSignupForm();
+      else if (dialog === "register") void cancelOwnerSignup();
+      else setDialog("");
+    };
     document.addEventListener("keydown", onEscape);
     return () => {
       window.clearTimeout(focusTimer);
@@ -93,20 +118,18 @@ export default function HalamanLogin() {
   }, [dialog]);
 
   useEffect(() => {
+    if (dialog !== "owner-otp") return undefined;
+    window.history.pushState({ ...(window.history.state || {}), webkasirAuthStep: "otp" }, "", window.location.href);
+    const onPopState = () => returnToSignupForm();
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [dialog]);
+
+  useEffect(() => {
     if (!toast) return undefined;
     const timer = window.setTimeout(() => setToast(""), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  function findRecoveryAccount(value) {
-    const normalized = String(value || "").toLowerCase();
-    const users = readUsers();
-    if (users[normalized] && !users[normalized].deleted) return { email: normalized, user: users[normalized] };
-    const historical = Object.entries(users).find(([, user]) => !user.deleted && Array.isArray(user.emailHistory) && user.emailHistory.some((entry) => String(entry.email || "").toLowerCase() === normalized));
-    if (historical) return { email: historical[0], user: historical[1] };
-    const demoUser = window.WebKasirAuth?.demoUsers?.[normalized];
-    return demoUser ? { email: normalized, user: demoUser } : null;
-  }
 
   function openRegister(event) {
     event.preventDefault();
@@ -126,37 +149,20 @@ export default function HalamanLogin() {
     setLoginError("");
     if (!EMAIL_PATTERN.test(email.trim())) return setLoginError("Masukkan email yang valid.");
     if (password.length < 6) return setLoginError("Kata sandi minimal 6 karakter.");
-    if (!authReady) return setLoginError(authError || "Layanan akun sedang disiapkan. Coba lagi sebentar.");
-
-    const users = readUsers();
     const normalizedEmail = email.trim().toLowerCase();
-    const demoUsers = window.WebKasirAuth.demoUsers;
-    const isDemo = !users[normalizedEmail] && Boolean(demoUsers[normalizedEmail]);
-    const user = users[normalizedEmail] || demoUsers[normalizedEmail];
-    if (user?.deleted) return setLoginError("Akun ini sudah dihapus. Hubungi admin jika perlu bantuan.");
-    if (!user) return setLoginError("Akun belum terdaftar. Silakan Daftar terlebih dahulu.");
-    if (user.frozen === true) return setLoginError("Akun sedang dibekukan admin. Hubungi admin untuk mengaktifkannya kembali.");
-    if (user.approved === false) {
-      const approver = user.role === "admin" ? "pemilik" : user.role === "karyawan" ? "pemilik atau admin" : "admin";
-      return setLoginError(`Akun menunggu verifikasi ${approver}. Coba masuk kembali setelah akun disetujui.`);
-    }
     try {
-      const matches = await window.WebKasirAuth.verifyPassword(password, user, isDemo);
-      if (!matches) return setLoginError("Kata sandi tidak sesuai.");
-      if (!isDemo && !user.passwordHash) {
-        Object.assign(user, await window.WebKasirAuth.createPasswordRecord(password));
-        window.WebKasirAuth.addPasswordHistory(user, "Migrasi akun lama");
-        users[normalizedEmail] = user;
-        localStorage.setItem("webkasir_users", JSON.stringify(users));
-      }
+      const { profile } = await signInWithProfile(normalizedEmail, password);
+      if (remember) localStorage.setItem("webkasir_email", normalizedEmail);
+      else localStorage.removeItem("webkasir_email");
+      localStorage.setItem("webkasir_session", JSON.stringify({ name: profile.name, role: profile.role, email: profile.email }));
+      setRecoveryMode(false);
+      window.location.hash = `/${routeForRole(profile.role)}`;
     } catch (error) {
-      return setLoginError(error.message || "Kata sandi tidak dapat diverifikasi.");
+      const message = error.message || "Email atau kata sandi tidak sesuai.";
+      if (/invalid login credentials/i.test(message)) return setLoginError("Email atau kata sandi tidak sesuai.");
+      if (/email not confirmed/i.test(message)) return setLoginError("Konfirmasi email dari Supabase terlebih dahulu, lalu coba masuk kembali.");
+      return setLoginError(message);
     }
-    if (remember) localStorage.setItem("webkasir_email", normalizedEmail);
-    else localStorage.removeItem("webkasir_email");
-    localStorage.setItem("webkasir_session", JSON.stringify({ name: user.name, role: user.role, email: normalizedEmail }));
-    const route = user.role === "pemilik" ? "pemilik" : user.role === "admin" ? "admin" : "karyawan";
-    window.location.hash = `/${route}`;
   }
 
   async function submitRegistration(event) {
@@ -168,83 +174,175 @@ export default function HalamanLogin() {
     if (!name) return setRegisterError("Nama lengkap wajib diisi.");
     if (!EMAIL_PATTERN.test(newEmail)) return setRegisterError("Masukkan email yang valid.");
     if (!role) return setRegisterError("Pilih peran terlebih dahulu.");
-    if (role === "admin" && !/^[0-9]{6}$/.test(registerDraft.pin)) return setRegisterError("PIN admin harus terdiri dari 6 angka.");
-    if (registerDraft.password.length < 6) return setRegisterError("Kata sandi minimal 6 karakter.");
-    let sync;
-    try { sync = await loadSyncRuntime(); }
-    catch (error) { return setRegisterError(error.message || "Data akun belum tersinkron. Coba lagi saat server kasir terhubung."); }
-    const users = readUsers();
-    if ((users[newEmail] && !users[newEmail].deleted) || window.WebKasirAuth.demoUsers[newEmail]) return setRegisterError("Email ini sudah terdaftar. Silakan masuk dengan akun tersebut.");
+    if (registerDraft.password.length < 8) return setRegisterError("Kata sandi minimal 8 karakter.");
     try {
-      const user = { name, role, approved: false, emailHistory: [], passwordHistory: [] };
-      Object.assign(user, await window.WebKasirAuth.createPasswordRecord(registerDraft.password));
-      if (role === "admin") {
-        Object.assign(user, await window.WebKasirAuth.createPinRecord(registerDraft.pin));
-        window.WebKasirAuth.addPinHistory(user, "PIN Admin dibuat saat pendaftaran");
+      if (pendingOwnerSignup && newEmail === pendingOwnerSignup.email.toLowerCase() && role === pendingOwnerSignup.role) {
+        const updatedPending = { ...pendingOwnerSignup, email: newEmail, name };
+        await resendSignupOtp(newEmail);
+        sessionStorage.setItem("webkasir_pending_owner_signup", JSON.stringify(updatedPending));
+        setPendingOwnerSignup(updatedPending);
+        setOwnerOtpEmail(newEmail);
+        setOwnerOtp("");
+        setOwnerOtpError("");
+        setDialog("owner-otp");
+        return;
       }
-      window.WebKasirAuth.addEmailHistory(user, newEmail, "Pendaftaran");
-      window.WebKasirAuth.addPasswordHistory(user, "Pembuatan akun");
-      users[newEmail] = user;
+
+      if (pendingOwnerSignup) {
+        await getAuthSignupStatus(role);
+        if (!pendingOwnerSignup.userId || !pendingOwnerSignup.cancelToken) {
+          throw new Error("Pendaftaran lama belum punya token pembatalan. Hapus akun belum terverifikasi ini dari Supabase Auth, lalu coba daftar lagi.");
+        }
+        await cancelPendingSignup(pendingOwnerSignup.userId, pendingOwnerSignup.cancelToken);
+        sessionStorage.removeItem("webkasir_pending_owner_otp");
+        sessionStorage.removeItem("webkasir_pending_owner_signup");
+        setPendingOwnerSignup(null);
+      }
+
+      const result = await signUpWithProfile({ email: newEmail, password: registerDraft.password, name, requestedRole: role });
+      setEmail(newEmail);
+      setLoginError("");
+      setPassword("");
+      if (result.bootstrapOwner && result.emailConfirmationRequired) {
+        setOwnerOtpEmail(newEmail);
+        sessionStorage.setItem("webkasir_pending_owner_otp", newEmail);
+        const pendingSignup = {
+          email: newEmail,
+          name,
+          role,
+          userId: result.user?.id,
+          cancelToken: result.cancelToken,
+        };
+        sessionStorage.setItem("webkasir_pending_owner_signup", JSON.stringify(pendingSignup));
+        setPendingOwnerSignup(pendingSignup);
+        setOwnerOtp("");
+        setOwnerOtpError("");
+        setDialog("owner-otp");
+        return;
+      }
+      setRegisterDraft({ name: "", email: "", role: "karyawan", password: "" });
+      setDialog("");
+      setToast(result.bootstrapOwner
+        ? "Pemilik pertama berhasil dibuat. Silakan masuk ke akunmu."
+        : result.emailConfirmationRequired
+        ? role === "pemilik"
+          ? "Cek email untuk konfirmasi. Setelah email terkonfirmasi, tunggu persetujuan Pemilik lain."
+          : "Cek email untuk konfirmasi akun. Setelah itu, tunggu persetujuan sesuai peran sebelum masuk."
+        : role === "pemilik"
+          ? "Akun dibuat. Tunggu persetujuan Pemilik lain sebelum masuk."
+          : "Akun dibuat. Tunggu persetujuan sesuai peran sebelum masuk.");
     } catch (error) {
-      return setRegisterError(error.message || "Akun belum dapat dibuat.");
+      return setRegisterError(/already registered|user already registered/i.test(error.message || "")
+        ? "Email ini sudah terdaftar. Silakan masuk atau gunakan email lain."
+        : error.message || "Akun belum dapat dibuat.");
     }
-    try { await sync.saveShared("webkasir_users", users); }
-    catch (error) { return setRegisterError(error.message || "Akun belum tersimpan. Coba lagi saat server kasir terhubung."); }
-    setEmail(newEmail);
-    setLoginError("");
-    setPassword("");
-    setRegisterDraft({ name: "", email: "", role: "", pin: "", password: "" });
-    setDialog("");
-    const approver = role === "admin" ? "pemilik" : role === "karyawan" ? "pemilik atau admin" : "admin";
-    setToast(`Akun dibuat. Tunggu verifikasi ${approver} sebelum masuk.`);
   }
 
-  function recoverySubtitle(value) {
-    return findRecoveryAccount(value)?.user?.role === "admin"
-      ? "Permintaan lupa kata sandi Admin akan dikirim ke Pemilik untuk verifikasi."
-      : RECOVERY_HELP;
+  async function submitOwnerOtp(event) {
+    event.preventDefault();
+    setOwnerOtpError("");
+    if (!/^\d{6,8}$/.test(ownerOtp.trim())) return setOwnerOtpError("Masukkan kode OTP dari email (6–8 angka).");
+    setOwnerOtpSubmitting(true);
+    try {
+      await verifySignupOtp(ownerOtpEmail, ownerOtp, {
+        name: registerDraft.name,
+        password: registerDraft.password,
+        requestedRole: registerDraft.role,
+      });
+      sessionStorage.removeItem("webkasir_pending_owner_otp");
+      sessionStorage.removeItem("webkasir_pending_owner_signup");
+      setPendingOwnerSignup(null);
+      setRegisterDraft({ name: "", email: "", role: "karyawan", password: "" });
+      setOwnerOtp("");
+      setDialog("");
+      setToast("Email Pemilik terverifikasi. Sekarang kamu bisa masuk sebagai Pemilik pertama.");
+    } catch (error) {
+      setOwnerOtpError(error.message || "OTP belum dapat diverifikasi. Periksa kode dan coba lagi.");
+    } finally {
+      setOwnerOtpSubmitting(false);
+    }
+  }
+
+  function returnToSignupForm() {
+    setOwnerOtp("");
+    setOwnerOtpError("");
+    setDialog("register");
+  }
+
+  async function cancelOwnerSignup() {
+    const closingFromForm = dialog === "register";
+    setOwnerOtpError("");
+    setOwnerCancelSubmitting(true);
+    try {
+      if (pendingOwnerSignup) {
+        if (!pendingOwnerSignup.userId || !pendingOwnerSignup.cancelToken) {
+          // Older pending signups did not persist a cancellation capability.
+          // If the Auth row has already been removed manually, clear this stale
+          // browser state so the user can start over without being stuck.
+          sessionStorage.removeItem("webkasir_pending_owner_otp");
+          sessionStorage.removeItem("webkasir_pending_owner_signup");
+          setPendingOwnerSignup(null);
+          setOwnerOtpEmail("");
+          setOwnerOtp("");
+          setOwnerOtpError("");
+          setRegisterError("");
+          setRegisterDraft({ name: "", email: "", role: "karyawan", password: "" });
+          setDialog("");
+          setToast("Sisa data pendaftaran lama dibersihkan. Formulir sudah direset.");
+          return;
+        }
+        await cancelPendingSignup(pendingOwnerSignup.userId, pendingOwnerSignup.cancelToken);
+      }
+      sessionStorage.removeItem("webkasir_pending_owner_otp");
+      sessionStorage.removeItem("webkasir_pending_owner_signup");
+      setPendingOwnerSignup(null);
+      setOwnerOtpEmail("");
+      setOwnerOtp("");
+      setOwnerOtpError("");
+      setRegisterError("");
+      setRegisterDraft({ name: "", email: "", role: "karyawan", password: "" });
+      setDialog("");
+      if (!closingFromForm || pendingOwnerSignup) setToast("Pendaftaran dibatalkan dan formulir direset.");
+    } catch (error) {
+      const message = error.message || "Pendaftaran belum dapat dibatalkan.";
+      if (closingFromForm) setRegisterError(message);
+      else setOwnerOtpError(message);
+    } finally {
+      setOwnerCancelSubmitting(false);
+    }
+  }
+
+  async function resendOwnerOtp() {
+    setOwnerOtpError("");
+    try {
+      await resendSignupOtp(ownerOtpEmail);
+      setOwnerOtpError("OTP baru sudah dikirim. Periksa kotak masuk dan folder spam.");
+    } catch (error) {
+      setOwnerOtpError(error.message || "OTP belum dapat dikirim ulang.");
+    }
   }
 
   async function submitForgot(event) {
     event.preventDefault();
     setForgotError("");
     const normalizedEmail = forgotEmail.trim().toLowerCase();
-    if (!EMAIL_PATTERN.test(normalizedEmail)) return setForgotError("Masukkan email yang valid.");
+    if (!recoveryMode && !EMAIL_PATTERN.test(normalizedEmail)) return setForgotError("Masukkan email yang valid.");
     setForgotSubmitting(true);
     try {
-      if (!window.WebKasirAuth) await loadAuthRuntime();
-      const sync = await loadSyncRuntime();
-      const recoveryAccount = findRecoveryAccount(normalizedEmail);
-      const account = recoveryAccount?.user;
-      if (!account || account.deleted) {
-        setForgotError("Akun tidak ditemukan.");
-        return;
-      }
-      if (account?.role === "admin") {
-        let requests = [];
-        try {
-          const saved = JSON.parse(localStorage.getItem("webkasir_admin_recovery_requests") || "[]");
-          requests = Array.isArray(saved) ? saved : [];
-        } catch {}
-        if (!requests.some((request) => request.email === recoveryAccount.email && request.type === "password" && request.status === "pending")) {
-          requests.push({ id: `ADMIN-REC-${Date.now()}`, type: "password", email: recoveryAccount.email, name: account.name || "Admin", role: "admin", requestedAt: new Date().toISOString(), status: "pending" });
-          await sync.saveShared("webkasir_admin_recovery_requests", requests);
-        }
+      if (recoveryMode) {
+        if (recoveryPassword.length < 8) throw new Error("Kata sandi baru minimal 8 karakter.");
+        if (recoveryPassword !== recoveryConfirmation) throw new Error("Konfirmasi kata sandi belum sama.");
+        await setRecoveredPassword(recoveryPassword);
+        setRecoveryMode(false);
+        setRecoveryPassword("");
+        setRecoveryConfirmation("");
         setDialog("");
-        setToast("Permintaan reset kata sandi dikirim ke Pemilik untuk verifikasi.");
-        return;
+        setToast("Kata sandi berhasil diperbarui. Silakan masuk kembali.");
+      } else {
+        await sendPasswordReset(normalizedEmail);
+        setDialog("");
+        setToast("Jika email terdaftar, tautan pemulihan akan dikirim. Periksa kotak masuk dan folder spam.");
       }
-      let requests = [];
-      try {
-        const saved = JSON.parse(localStorage.getItem("webkasir_password_requests") || "[]");
-        requests = Array.isArray(saved) ? saved : [];
-      } catch {}
-      if (!requests.some((request) => request.email === normalizedEmail && request.status === "pending")) {
-        requests.push({ id: `PWD-${Date.now()}`, email: normalizedEmail, requestedAt: new Date().toISOString(), status: "pending" });
-        await sync.saveShared("webkasir_password_requests", requests);
-      }
-      setDialog("");
-      setToast("Permintaan tercatat. Hubungi Pemilik atau Admin untuk verifikasi identitas.");
     } catch (error) {
       setForgotError(error.message || "Permintaan belum tersimpan. Periksa koneksi lalu coba lagi.");
     } finally {
@@ -267,8 +365,8 @@ export default function HalamanLogin() {
             <label className="mb-[10px] block text-xs font-bold" htmlFor="loginPassword">Kata sandi</label>
             <PasswordField id="loginPassword" value={password} onChange={(event) => { setPassword(event.target.value); setLoginError(""); }} placeholder="Masukkan Password" testId="login-password-input" visible={showPassword} onToggle={() => setShowPassword((value) => !value)} />
             <div className="mb-[10px] mt-0 flex items-center justify-between"><label className="flex min-h-11 cursor-pointer items-center gap-[7px] text-[11px] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#f1ddd0]"><input className="size-[14px] cursor-pointer accent-[#f1ddd0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} data-testid="login-remember-checkbox" /><span>Ingat saya</span></label><a id="forgotLink" href="#forgot" className="rounded-sm text-[11px] font-bold text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={openForgot} data-testid="login-forgot-link">Lupa kata sandi?</a></div>
-            <p className={`${loginError || authError ? "mb-[10px] mt-[-8px] text-xs text-[#ffe2dc]" : "hidden"}`} id="loginError" role="alert" data-testid="login-error">{loginError || authError}</p>
-            <button type="submit" className="group relative flex h-11 w-full items-center justify-center rounded-[7px] border-0 bg-[#f1ddd0] text-[13px] font-bold text-[#4a2027] transition-[background-color,transform] hover:bg-[#f6e6dc] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-70" disabled={!authReady} data-testid="login-submit-button"><span>{authReady ? "Masuk" : "Menyiapkan..."}</span><svg className="absolute right-4 size-[17px] fill-none stroke-[#4a2027] [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round] transition-transform group-hover:translate-x-[3px]" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" /></svg></button>
+            <p className={`${loginError ? "mb-[10px] mt-[-8px] text-xs text-[#ffe2dc]" : "hidden"}`} id="loginError" role="alert" data-testid="login-error">{loginError}</p>
+            <button type="submit" className="group relative flex h-11 w-full items-center justify-center rounded-[7px] border-0 bg-[#f1ddd0] text-[13px] font-bold text-[#4a2027] transition-[background-color,transform] hover:bg-[#f6e6dc] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" data-testid="login-submit-button"><span>Masuk</span><svg className="absolute right-4 size-[17px] fill-none stroke-[#4a2027] [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round] transition-transform group-hover:translate-x-[3px]" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" /></svg></button>
             <p className="mt-[10px] text-center text-[11px] text-[#fbeeee]">Belum punya akun? <a id="openRegister" href="#register" className="rounded-sm font-bold text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={openRegister} data-testid="open-register-link">Daftar</a></p>
           </form>
           <div className="relative z-[1] flex justify-center max-[820px]:hidden" data-testid="login-poster"><img className="block w-full max-w-[352px] border-4 border-[#c8aeae] shadow-[0_6px_18px_rgba(40,10,15,0.25)]" src="https://customer-assets-wrfwihn1.emergentagent.net/job_40fb20d7-49a1-4163-a836-7f3032c12a2c/artifacts/5f7a1a4eb87efc96_poster-icon-login-capstone.png" alt="Web Kasir - Ayam Goreng Bawang Putih Bu Ningsih" /></div>
@@ -278,31 +376,44 @@ export default function HalamanLogin() {
       <div className={`fixed inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[rgba(70,60,60,0.42)] px-4 py-6 transition-opacity duration-200 ${dialog === "forgot" ? "visible opacity-100" : "invisible opacity-0"}`} id="forgotModal" aria-hidden={dialog !== "forgot"} onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
         <section className={`relative m-auto max-h-[calc(100dvh-48px)] w-full max-w-[470px] overflow-y-auto rounded-[20px] bg-white px-[35px] pb-12 pt-[26px] shadow-[0_30px_60px_rgba(0,0,0,0.18)] transition-transform duration-200 max-[420px]:px-5 max-[420px]:pb-8 max-[420px]:pt-6 ${dialog === "forgot" ? "translate-y-0 scale-100" : "translate-y-3.5 scale-[0.98]"}`} role="dialog" aria-modal="true" aria-labelledby="forgotTitle" aria-describedby="forgotModalSub" data-testid="forgot-modal">
           <h2 className="mt-1 text-xl font-bold text-[#222]" id="forgotTitle">Lupa kata sandi?</h2>
-          <p className="mb-[22px] mt-1.5 text-xs text-[#4b4547]" id="forgotModalSub">{recoverySubtitle(forgotEmail)}</p>
+          <p className="mb-[22px] mt-1.5 text-xs text-[#4b4547]" id="forgotModalSub">{recoveryMode ? "Buat kata sandi baru untuk akunmu." : "Kami akan mengirim tautan pemulihan ke email akun."}</p>
           <form id="forgotForm" noValidate onSubmit={submitForgot}>
-            <ModalField id="forgotEmail" label="Email akun" icon="email"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" ref={forgotEmailRef} id="forgotEmail" type="email" placeholder="nama@email.com" autoComplete="email" value={forgotEmail} onChange={(event) => { setForgotEmail(event.target.value); setForgotError(""); }} /></ModalField>
-            <p className="mb-[14px] mt-2 rounded-lg bg-[#fbf4f1] px-3 py-2.5 text-xs leading-[1.5] text-[#74645f]">Setelah mengirim permintaan, hubungi Pemilik atau Admin untuk verifikasi.</p>
+            {recoveryMode ? <>
+              <ModalField id="recoveryPassword" label="Kata sandi baru" icon="lock"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="recoveryPassword" type="password" minLength="8" autoComplete="new-password" value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} /></ModalField>
+              <ModalField id="recoveryConfirmation" label="Ulangi kata sandi baru" icon="lock"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="recoveryConfirmation" type="password" minLength="8" autoComplete="new-password" value={recoveryConfirmation} onChange={(event) => setRecoveryConfirmation(event.target.value)} /></ModalField>
+            </> : <>
+              <ModalField id="forgotEmail" label="Email akun" icon="email"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" ref={forgotEmailRef} id="forgotEmail" type="email" placeholder="nama@email.com" autoComplete="email" value={forgotEmail} onChange={(event) => { setForgotEmail(event.target.value); setForgotError(""); }} /></ModalField>
+              <p className="mb-[14px] mt-2 rounded-lg bg-[#fbf4f1] px-3 py-2.5 text-xs leading-[1.5] text-[#74645f]">Jika email terdaftar, Supabase Auth akan mengirim tautan untuk mengatur ulang kata sandi.</p>
+            </>}
             <p className={`${forgotError ? "mb-3 mt-[-10px] text-xs text-[#b3261e]" : "hidden"}`} role="alert">{forgotError}</p>
-            <button type="submit" disabled={forgotSubmitting} className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843] disabled:cursor-wait disabled:opacity-70">{forgotSubmitting ? "Menyimpan..." : "Kirim permintaan"}</button>
+            <button type="submit" disabled={forgotSubmitting} className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843] disabled:cursor-wait disabled:opacity-70">{forgotSubmitting ? "Memproses..." : recoveryMode ? "Simpan kata sandi baru" : "Kirim tautan pemulihan"}</button>
             <button type="button" className="mt-2 h-11 w-full rounded-[9px] border border-[#ece7e2] bg-white text-[13px] font-bold text-[#2a2224] transition-colors hover:bg-[#faf7f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]" onClick={() => setDialog("")}>Batal</button>
           </form>
         </section>
       </div>
 
-      <div className={`fixed inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[rgba(70,60,60,0.42)] px-4 py-6 transition-opacity duration-200 ${dialog === "register" ? "visible opacity-100" : "invisible opacity-0"}`} id="registerModal" aria-hidden={dialog !== "register"} onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
-        <section className={`relative m-auto max-h-[calc(100dvh-48px)] w-full max-w-[470px] overflow-y-auto rounded-[20px] bg-white px-[35px] pb-12 pt-[26px] shadow-[0_30px_60px_rgba(0,0,0,0.18)] transition-transform duration-200 max-[420px]:px-5 max-[420px]:pb-8 max-[420px]:pt-6 ${dialog === "register" ? "translate-y-0 scale-100" : "translate-y-3.5 scale-[0.98]"}`} role="dialog" aria-modal="true" aria-labelledby="registerTitle" data-testid="register-modal">
-          <h2 className="mt-1 text-xl font-bold text-[#222]" id="registerTitle">Buat akun baru</h2>
-          <p className="mb-[22px] mt-1.5 text-xs text-[#4b4547]">Isi data berikut untuk mulai menggunakan Web Kasir.</p>
-          <form id="registerForm" noValidate onSubmit={submitRegistration} data-testid="register-form">
+      <div className={`fixed inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[rgba(70,60,60,0.42)] px-4 py-6 transition-opacity duration-200 ${dialog === "register" || dialog === "owner-otp" ? "visible opacity-100" : "invisible opacity-0"}`} id="registerModal" aria-hidden={dialog !== "register" && dialog !== "owner-otp"} onMouseDown={(event) => { if (event.target === event.currentTarget && dialog === "register") void cancelOwnerSignup(); }}>
+        <section className={`relative m-auto max-h-[calc(100dvh-48px)] w-full max-w-[470px] overflow-y-auto rounded-[20px] bg-white px-[35px] pb-12 pt-[26px] shadow-[0_30px_60px_rgba(0,0,0,0.18)] transition-transform duration-200 max-[420px]:px-5 max-[420px]:pb-8 max-[420px]:pt-6 ${dialog === "register" || dialog === "owner-otp" ? "translate-y-0 scale-100" : "translate-y-3.5 scale-[0.98]"}`} role="dialog" aria-modal="true" aria-labelledby="registerTitle" data-testid="register-modal">
+          <button type="button" aria-label="Tutup dan batalkan pendaftaran" title="Tutup" disabled={ownerCancelSubmitting || ownerOtpSubmitting} className="absolute right-3 top-3 grid size-9 place-items-center rounded-full border-0 bg-transparent text-2xl leading-none text-[#554a4c] hover:bg-[#f7f1ee] disabled:opacity-60" onClick={cancelOwnerSignup}>×</button>
+          {dialog === "owner-otp" && <button type="button" className="mb-2 inline-flex min-h-10 items-center gap-1 rounded-md border-0 bg-transparent pr-3 text-sm font-bold text-[#742c3a] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]" onClick={returnToSignupForm}><span aria-hidden="true">←</span> Kembali ke form daftar</button>}
+          <h2 className="mt-1 text-xl font-bold text-[#222]" id="registerTitle">{dialog === "owner-otp" ? "Verifikasi email" : "Buat akun baru"}</h2>
+          <p className="mb-[22px] mt-1.5 text-xs text-[#4b4547]">{dialog === "owner-otp" ? `Masukkan kode OTP yang dikirim ke ${ownerOtpEmail}.` : pendingOwnerSignup ? "Kamu bisa mengubah nama, email, role, atau kata sandi. Perubahan dipakai setelah verifikasi." : "Akun baru perlu konfirmasi email dan persetujuan sesuai perannya sebelum bisa masuk."}</p>
+          {dialog === "owner-otp" ? <form id="ownerOtpForm" noValidate onSubmit={submitOwnerOtp}>
+            <ModalField id="ownerSignupOtp" label="Kode OTP email" icon="lock"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs tracking-[0.25em] text-[#2b2526] outline-none placeholder:text-[#8b8584] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="ownerSignupOtp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength="8" placeholder="Masukkan kode" value={ownerOtp} onChange={(event) => setOwnerOtp(event.target.value.replace(/\D/g, ""))} data-testid="owner-signup-otp-input" /></ModalField>
+            <p className={`${ownerOtpError ? "mb-3 mt-[-10px] text-xs text-[#b3261e]" : "hidden"}`} role="alert">{ownerOtpError}</p>
+            <button type="submit" disabled={ownerOtpSubmitting || ownerCancelSubmitting} className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843] disabled:cursor-wait disabled:opacity-70">{ownerOtpSubmitting ? "Memverifikasi..." : "Verifikasi email"}</button>
+            <button type="button" className="mt-2 h-11 w-full rounded-[9px] border border-[#ece7e2] bg-white text-[13px] font-bold text-[#2a2224] transition-colors hover:bg-[#faf7f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]" onClick={resendOwnerOtp}>Kirim ulang OTP</button>
+          </form> : <form id="registerForm" noValidate onSubmit={submitRegistration} data-testid="register-form">
             <ModalField id="regName" label="Nama lengkap" icon="person"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" ref={registerNameRef} id="regName" type="text" placeholder="Nama kamu" value={registerDraft.name} onChange={(event) => setRegisterDraft({ ...registerDraft, name: event.target.value })} data-testid="register-name-input" /></ModalField>
             <ModalField id="regEmail" label="Email" icon="check"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regEmail" type="email" placeholder="nama@email.com" value={registerDraft.email} onChange={(event) => setRegisterDraft({ ...registerDraft, email: event.target.value })} data-testid="register-email-input" /></ModalField>
-            <ModalField id="regRole" label="Peran" icon="role"><select className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-[10px] pr-10 text-xs text-[#2b2526] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regRole" value={registerDraft.role} onChange={(event) => setRegisterDraft({ ...registerDraft, role: event.target.value, pin: event.target.value === "admin" ? registerDraft.pin : "" })} data-testid="register-role-select"><option value="">Pilih peran</option><option value="karyawan">Karyawan</option><option value="pemilik">Pemilik</option><option value="admin">Admin</option></select><svg className="pointer-events-none absolute right-[13px] size-[15px] fill-none stroke-[#4b4547] [stroke-width:1.8] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></ModalField>
-            <div id="adminPinGroup" hidden={registerDraft.role !== "admin"}><ModalField id="regAdminPin" label="PIN admin" icon="pin"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regAdminPin" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" placeholder="Buat PIN 6 digit" value={registerDraft.pin} onChange={(event) => setRegisterDraft({ ...registerDraft, pin: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></ModalField></div>
-            <ModalField id="regPassword" label="Kata sandi" icon="lock"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regPassword" type="password" placeholder="••••••••" autoComplete="new-password" value={registerDraft.password} onChange={(event) => setRegisterDraft({ ...registerDraft, password: event.target.value })} data-testid="register-password-input" /></ModalField>
+            <ModalField id="regRole" label="Peran yang diminta" icon="role"><select className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-[10px] pr-10 text-xs text-[#2b2526] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regRole" value={registerDraft.role} onChange={(event) => setRegisterDraft({ ...registerDraft, role: event.target.value })} data-testid="register-role-select"><option value="karyawan">Karyawan</option><option value="pemilik">Pemilik</option><option value="admin">Admin</option></select><svg className="pointer-events-none absolute right-[13px] size-[15px] fill-none stroke-[#4b4547] [stroke-width:1.8] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></ModalField>
+            <ModalField id="regPassword" label="Kata sandi (minimal 8 karakter)" icon="lock"><input className="h-full min-w-0 flex-1 border-0 bg-transparent px-[10px] pr-3 text-xs text-[#2b2526] outline-none placeholder:text-[#5b5456] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#873843]" id="regPassword" type="password" minLength="8" placeholder="Minimal 8 karakter" autoComplete="new-password" value={registerDraft.password} onChange={(event) => setRegisterDraft({ ...registerDraft, password: event.target.value })} data-testid="register-password-input" /></ModalField>
             <p className={`${registerError ? "mb-3 mt-[-10px] text-xs text-[#b3261e]" : "hidden"}`} role="alert" data-testid="register-error">{registerError}</p>
-            <button type="submit" className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843] disabled:cursor-not-allowed disabled:opacity-70" disabled={!authReady} data-testid="register-submit-button">Buat Akun</button>
-            <p className="mt-6 text-center text-[11px] text-[#3b3536]">Sudah punya akun? <a className="font-bold text-[#742c3a] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]" href="#login" onClick={(event) => { event.preventDefault(); setDialog(""); }}>Masuk</a></p>
-          </form>
+            {pendingOwnerSignup
+              ? <button type="submit" className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]">Simpan perubahan &amp; kirim OTP</button>
+              : <button type="submit" className="h-11 w-full rounded-[9px] border-0 bg-[linear-gradient(180deg,#8c3946_0%,#7d303d_100%)] text-[13px] font-bold text-white transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843] disabled:cursor-not-allowed disabled:opacity-70" data-testid="register-submit-button">Buat Akun</button>}
+            <p className="mt-6 text-center text-[11px] text-[#3b3536]">Sudah punya akun? <a className="font-bold text-[#742c3a] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#873843]" href="#login" onClick={(event) => { event.preventDefault(); void cancelOwnerSignup(); }}>Masuk</a></p>
+          </form>}
         </section>
       </div>
       <div className={`toast${toast ? " show" : ""}`} role="status" aria-live="polite" data-testid="toast">{toast}</div>

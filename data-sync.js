@@ -9,27 +9,53 @@
   const queues = new Map();
   let applyingRemote = false;
 
+  function reportSyncError(error, retry, source = "sync") {
+    window.__webKasirServiceErrors ||= new Map();
+    const detail = {
+      source,
+      message: "Data bersama belum tersinkron. Periksa koneksi server kasir, lalu coba lagi.",
+      retry,
+    };
+    window.__webKasirServiceErrors.set(detail.source, detail);
+    window.dispatchEvent(new CustomEvent("webkasir:service-error", { detail }));
+  }
+
+  function clearSyncError(source = "sync") {
+    window.__webKasirServiceErrors?.delete(source);
+    window.dispatchEvent(new CustomEvent("webkasir:service-recovered", { detail: { source } }));
+  }
+
   function canSync(key) {
-    return String(key).startsWith("webkasir_") && !["webkasir_session", "webkasir_email"].includes(String(key));
+    return String(key).startsWith("webkasir_") && !["webkasir_session", "webkasir_email", "webkasir_transactions", "webkasir_products"].includes(String(key));
   }
 
   async function request(path, options = {}) {
     const { timeoutMs = 12000, ...requestOptions } = options;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-    const response = await fetch(`/api/${path}`, {
-      ...requestOptions,
-      signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    }).catch((error) => {
-      if (controller.signal.aborted) throw new Error("Server kasir tidak merespons. Periksa koneksi jaringan lalu coba lagi.");
-      throw error;
-    }).finally(() => window.clearTimeout(timeout));
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}));
-      throw new Error(result.error || `Server error (${response.status})`);
+    if (!window.axios) throw new Error("Layanan jaringan Axios belum siap. Muat ulang halaman untuk mencoba lagi.");
+    const accessToken = await window.WebKasirSessionToken?.();
+    if (!accessToken) throw new Error("Sesi Supabase Auth tidak ditemukan. Silakan masuk kembali.");
+    let data;
+    if (requestOptions.body !== undefined) {
+      try { data = JSON.parse(requestOptions.body); }
+      catch { data = requestOptions.body; }
     }
-    return response.json();
+    try {
+      const response = await window.axios({
+        url: `/api/v1/${path}`,
+        method: requestOptions.method || "GET",
+        data,
+        timeout: timeoutMs,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, ...(options.headers || {}) },
+      });
+      return response.data;
+    } catch (error) {
+      if (["ECONNABORTED", "ETIMEDOUT"].includes(error.code)) {
+        throw new Error("Server kasir tidak merespons. Periksa koneksi jaringan lalu coba lagi.");
+      }
+      const response = error.response;
+      if (response) throw new Error(response.data?.error || `Server error (${response.status})`);
+      throw error;
+    }
   }
 
   function queueWrite(key, value, remove = false) {
@@ -39,7 +65,13 @@
     const next = previous.catch(() => {}).then(() => request("shared", {
       method: remove ? "DELETE" : "PUT",
       body: JSON.stringify(remove ? { key } : { key, value }),
-    }));
+    })).then((result) => {
+      clearSyncError("sync-write");
+      return result;
+    }).catch((error) => {
+      reportSyncError(error, () => queueWrite(key, value, remove), "sync-write");
+      throw error;
+    });
     queues.set(key, next);
     next.finally(() => {
       const count = (pending.get(key) || 1) - 1;
@@ -124,7 +156,8 @@
       refreshing = true;
       try {
         const state = await loadState();
-        const snapshot = JSON.stringify({ products: state.products, transactions: state.transactions, shared: state.shared });
+        clearSyncError();
+        const snapshot = JSON.stringify({ shared: state.shared });
         if (snapshot === previous) return;
         previous = snapshot;
         const safeShared = { ...(state.shared || {}) };
@@ -136,7 +169,7 @@
         applyShared(safeShared);
         onState(state);
       } catch (error) {
-        // Keep the local view available while the shared server reconnects.
+        reportSyncError(error, refresh);
       } finally {
         refreshing = false;
       }
@@ -145,62 +178,26 @@
     window.setInterval(refresh, interval);
   }
 
-  async function saveProducts(products) {
-    localStorage.setItem("webkasir_products", JSON.stringify(products));
-    return queues.get("webkasir_products") || Promise.resolve();
-  }
-
   async function saveShared(key, value) {
+    if (key === "webkasir_transactions") throw new Error("Riwayat transaksi disimpan langsung ke Supabase.");
+    if (key === "webkasir_products") throw new Error("Data produk disimpan langsung ke Supabase.");
     if (!canSync(key)) throw new Error("Data ini tidak dapat disinkronkan.");
     localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
     return queues.get(key) || Promise.resolve();
   }
 
-  async function createTransaction(transaction) {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 5000);
-    try {
-      const response = await fetch("/api/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(transaction),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || `Server error (${response.status})`);
-      }
-      return { ok: true };
-    } catch (error) {
-      if (controller.signal.aborted) throw new Error("Server kasir tidak merespons. Periksa koneksi jaringan lalu coba lagi.");
-      throw error;
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  }
-
-  async function waitForTransaction(clientRequestId) {
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      const state = await loadState(4000);
-      if ((state.transactions || []).some((item) => item.clientRequestId === clientRequestId)) return true;
-      await new Promise((resolve) => window.setTimeout(resolve, 400));
-    }
-    throw new Error("Server belum mengonfirmasi pesanan. Muat ulang riwayat sebelum mencoba lagi.");
-  }
-
-  async function migrateTransactions(transactions) {
-    return request("transactions/bootstrap", { method: "PUT", body: JSON.stringify({ transactions }) });
+  async function clearLegacyProducts() {
+    return request("products/legacy", { method: "DELETE" });
   }
 
   window.WebKasirSync = {
-    ready: initializeSharedData(),
+    ready: initializeSharedData().catch((error) => {
+      reportSyncError(error, initializeSharedData);
+      throw error;
+    }),
     loadState,
-    saveProducts,
     saveShared,
-    createTransaction,
-    waitForTransaction,
-    migrateTransactions,
+    clearLegacyProducts,
     poll,
   };
 })();

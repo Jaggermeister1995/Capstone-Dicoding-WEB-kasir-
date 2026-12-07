@@ -3,6 +3,7 @@ import DashboardLayout from "../../layouts/DashboardLayout.jsx";
 import { AdminPinGate } from "../../components/shared/WindowPopup.jsx";
 import Tabel from "../../components/shared/Tabel.jsx";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { getCurrentAuthProfile, listAuthProfiles, reviewAuthAccount } from "../../services/supabaseAuth.js";
 
 const USERS_KEY = "webkasir_users";
 const PASSWORD_REQUESTS_KEY = "webkasir_password_requests";
@@ -106,6 +107,55 @@ function AdminModal({ title, description, onClose, children, initialFocus = fals
 
 function SummaryRows({ rows }) {
   return <div className="admin-review-summary">{rows.map(([label, value]) => <div key={label}><small>{label}</small><b>{value || "—"}</b></div>)}</div>;
+}
+
+function SupabaseAuthApprovalQueue({ onToast }) {
+  const [profiles, setProfiles] = useState([]);
+  const [loadError, setLoadError] = useState("");
+  const [savingId, setSavingId] = useState("");
+
+  async function refresh() {
+    try {
+      setProfiles(await listAuthProfiles());
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const pending = profiles.filter((profile) =>
+    profile.requested_role === "karyawan"
+    && profile.approved === false
+    && profile.approved_by_admin === false
+  );
+
+  async function approve(profile) {
+    setSavingId(profile.id);
+    try {
+      await reviewAuthAccount(profile.id);
+      await refresh();
+      onToast(`Persetujuan Admin tersimpan untuk ${profile.name || profile.email}; akun menunggu persetujuan Pemilik.`);
+    } catch (error) {
+      onToast(error.message || "Persetujuan akun belum tersimpan.");
+    } finally {
+      setSavingId("");
+    }
+  }
+
+  return <RequestGroup title="Persetujuan Supabase Auth" description="Admin memberi persetujuan untuk Karyawan. Permintaan role Pemilik ditinjau oleh Pemilik lain." count={`${pending.length.toLocaleString("id-ID")} akun`}>
+    {loadError ? <p className="runtime-error" role="alert">{loadError}</p> : pending.length ? pending.map((profile) => {
+      const role = profile.requested_role === "pemilik" ? "Pemilik" : "Karyawan";
+      return <article className="admin-pending-card" key={profile.id}>
+        <span className="employee-avatar">{String(profile.name || role).trim().slice(0, 1).toUpperCase()}</span>
+        <span className="admin-pending-identity"><b>{profile.name || `${role} baru`}</b><small>{profile.email} · Minta peran {role}{role === "Karyawan" ? " · Setelah ini menunggu Pemilik" : ""}</small></span>
+        <button type="button" className="owner-primary-btn" disabled={savingId === profile.id} onClick={() => approve(profile)}>{savingId === profile.id ? "Menyimpan..." : "Setujui"}</button>
+      </article>;
+    }) : <p className="employee-empty">Tidak ada permintaan Supabase Auth yang menunggu persetujuan Admin.</p>}
+  </RequestGroup>;
 }
 
 function AccountManagement({ session, onSessionChange, onToast }) {
@@ -429,6 +479,7 @@ function AccountManagement({ session, onSessionChange, onToast }) {
     <main className="content admin-page" id="akun">
       <section className="owner-panel admin-all-requests" aria-labelledby="requestsTitle">
         <header className="owner-panel-heading"><div><h2 id="requestsTitle">Permintaan akun</h2><p>Tinjau perubahan akun, pemulihan kata sandi, dan pendaftaran baru.</p></div></header>
+        <SupabaseAuthApprovalQueue onToast={onToast} />
         <RequestGroup title="Permintaan akun dan sandi" description="Permintaan dari akun Karyawan dapat disetujui oleh Admin atau Pemilik; satu persetujuan langsung memverifikasi permintaan." count={`${pendingCredentialRequests.length.toLocaleString("id-ID")} permintaan`}>
           {pendingCredentialRequests.length ? pendingCredentialRequests.map((request, index) => {
             const email = String(request.email || "").toLowerCase();
@@ -537,16 +588,16 @@ function AdminApp() {
     (async () => {
       try {
         await loadSyncRuntime();
-        await loadAuthRuntime();
-        const currentSession = readSession();
-        const users = readUsers();
-        const account = resolveAdminAccount(currentSession.email, users);
-        if (currentSession.role !== "admin" || !account || account.user.role !== "admin" || account.user.approved === false || account.user.frozen === true) {
+        const auth = await getCurrentAuthProfile();
+        const profile = auth?.profile;
+        if (!profile || profile.role !== "admin" || !profile.approved || profile.frozen) {
           window.location.replace("#/login");
           return;
         }
-        const nextSession = { ...currentSession, email: account.email, name: account.user.name || currentSession.name };
-        if (currentSession.email !== nextSession.email || currentSession.name !== nextSession.name) localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
+        await loadAuthRuntime();
+        const currentSession = readSession();
+        const nextSession = { ...currentSession, email: profile.email, role: profile.role, name: profile.name || currentSession.name };
+        localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
         if (active) {
           setSession(nextSession);
           setRuntimeReady(true);

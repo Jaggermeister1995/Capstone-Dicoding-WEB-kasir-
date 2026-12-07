@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Tabel from "../../components/shared/Tabel.jsx";
-import { readTransactions } from "../../services/transactionStorage.js";
+import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
+import { deleteSalesTransaction } from "../../services/supabaseSales.js";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { listAuthProfiles, reviewAuthAccount } from "../../services/supabaseAuth.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const ADMIN_RECOVERY_REQUESTS_KEY = "webkasir_admin_recovery_requests";
@@ -57,6 +59,8 @@ function SummaryRows({ rows }) {
 
 export default function HalamanKaryawanPemilik({ onToast }) {
   const [users, setUsers] = useState(readUsers);
+  const [authProfiles, setAuthProfiles] = useState([]);
+  const [profileLoadError, setProfileLoadError] = useState("");
   const [transactions, setTransactions] = useState(readTransactions);
   const [deleteRequests, setDeleteRequests] = useState(() => readRequests(TRANSACTION_DELETE_REQUESTS_KEY));
   const [recoveryRequests, setRecoveryRequests] = useState(() => readRequests(ADMIN_RECOVERY_REQUESTS_KEY));
@@ -69,6 +73,15 @@ export default function HalamanKaryawanPemilik({ onToast }) {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    const refreshProfiles = async () => {
+      try {
+        setAuthProfiles(await listAuthProfiles());
+        setProfileLoadError("");
+      } catch (error) {
+        setProfileLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
+      }
+    };
+    void refreshProfiles();
     const refresh = (event) => {
       if (!event?.key || ["webkasir_users", "webkasir_transactions", TRANSACTION_DELETE_REQUESTS_KEY, ADMIN_RECOVERY_REQUESTS_KEY, ACCOUNT_REQUESTS_KEY, PASSWORD_REQUESTS_KEY].includes(event.key)) {
         setUsers(readUsers());
@@ -83,17 +96,25 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("webkasir-transactions-change", refresh);
+    window.addEventListener("focus", refreshProfiles);
+    const unsubscribeTransactions = subscribeToTransactions(setTransactions);
     return () => {
       window.removeEventListener("storage", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("webkasir-transactions-change", refresh);
+      window.removeEventListener("focus", refreshProfiles);
+      unsubscribeTransactions();
     };
   }, []);
 
-  const allAccounts = Object.entries(users).filter(([, user]) => user && !user.deleted);
+  const allAccounts = authProfiles.map((profile) => [profile.email, profile]);
   const activeEmployees = allAccounts.filter(([, user]) => user.role === "karyawan" && user.approved !== false);
-  const pendingAccounts = allAccounts.filter(([, user]) => ["karyawan", "admin"].includes(user.role) && user.approved === false);
+  const pendingAccounts = allAccounts.filter(([, user]) =>
+    ["karyawan", "admin", "pemilik"].includes(user.requested_role || user.role)
+    && user.approved === false
+    && user.approved_by_owner === false
+  );
   const pendingDeleteRequests = deleteRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingRecoveryRequests = recoveryRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingAccountRequests = accountRequests.filter((request) => request.status === "pending" && request.role === "karyawan").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
@@ -176,12 +197,19 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     onToast(`Akun ${user.name || normalizedEmail} dihapus.`);
   }
 
-  function approveAccount(email) {
+  async function approveAccount(email) {
     const normalizedEmail = email.toLowerCase();
-    const user = users[normalizedEmail];
-    if (!user || !["karyawan", "admin"].includes(user.role) || user.approved !== false) return;
-    updateUsers({ ...users, [normalizedEmail]: { ...user, approved: true } });
-    onToast(`Akun ${user.name || email} sudah diverifikasi.`);
+    const profile = authProfiles.find((item) => item.email.toLowerCase() === normalizedEmail);
+    if (!profile || profile.approved) return;
+    try {
+      await reviewAuthAccount(profile.id);
+      setAuthProfiles(await listAuthProfiles());
+      onToast(profile.requested_role === "karyawan" && !profile.approved_by_admin
+        ? `Persetujuan Pemilik tersimpan. Akun ${profile.name || email} masih menunggu Admin.`
+        : `Akun ${profile.name || email} disetujui dan aktif di Supabase Auth.`);
+    } catch (error) {
+      onToast(error.message || "Persetujuan akun belum tersimpan.");
+    }
   }
 
   async function rejectRecoveryRequest(requestId) {
@@ -332,14 +360,12 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     setSubmitting(true);
     setDialogError("");
     try {
-      const nextTransactions = transactions.filter((transaction) => transaction.id !== selectedDeleteRequest.transactionId);
-      await window.WebKasirSync.saveShared("webkasir_transactions", nextTransactions);
-      window.dispatchEvent(new Event("webkasir-transactions-change"));
+      await deleteSalesTransaction(selectedDeleteRequest.transactionId);
       const nextRequests = deleteRequests.map((request) => request.id === selectedDeleteRequest.id
         ? { ...request, status: "approved", reviewedAt: new Date().toISOString(), reviewedBy: "pemilik" }
         : request);
       await updateDeleteRequests(nextRequests);
-      setTransactions(nextTransactions);
+      setTransactions(readTransactions());
       setDialog(null);
       onToast(`Pesanan ${selectedDeleteRequest.transactionId} dihapus setelah disetujui.`);
     } catch (error) {
@@ -443,12 +469,19 @@ export default function HalamanKaryawanPemilik({ onToast }) {
   return (
     <main className="content owner-employees" id="ownerEmployeesView">
       <section className="owner-panel employee-pending-panel">
-        <header className="owner-panel-heading"><div><h2>Perlu verifikasi</h2><p>Setujui pendaftaran Admin atau Karyawan agar akun bisa digunakan.</p></div><span>{pendingAccounts.length.toLocaleString("id-ID")} akun</span></header>
-        <div className="employee-pending-list">{pendingAccounts.length ? pendingAccounts.map(([email, user]) => {
-          const role = user.role === "admin" ? "Admin" : "Karyawan";
+        <header className="owner-panel-heading"><div><h2>Perlu verifikasi</h2><p>Tinjau permintaan peran dari profil yang terdaftar di Supabase Auth.</p></div><span>{pendingAccounts.length.toLocaleString("id-ID")} akun</span></header>
+        {profileLoadError && <p className="runtime-error" role="alert">{profileLoadError}</p>}
+        <div className="employee-pending-list">{profileLoadError ? null : pendingAccounts.length ? pendingAccounts.map(([email, user]) => {
+          const requestedRole = user.requested_role || "karyawan";
+          const role = requestedRole === "admin" ? "Admin" : requestedRole === "pemilik" ? "Pemilik" : "Karyawan";
           const name = user.name || `${role} baru`;
           const initials = name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
-          return <article className="employee-pending-card" key={email}><span className="employee-avatar">{initials}</span><span className="employee-pending-identity"><b>{name}</b><small>{email} · {role}</small></span><span className="employee-pending-status">Menunggu</span><button type="button" className="owner-primary-btn" onClick={() => approveAccount(email)}>Verifikasi</button><button type="button" className="admin-delete-btn" onClick={() => deleteAccount(email, ["admin", "karyawan"])}>Hapus</button></article>;
+          const approvalStatus = requestedRole === "admin"
+            ? "Menunggu persetujuan Pemilik"
+            : requestedRole === "pemilik"
+              ? "Menunggu persetujuan Pemilik lain"
+              : user.approved_by_admin ? "Admin setuju · menunggu Pemilik" : "Menunggu persetujuan Admin dan Pemilik";
+          return <article className="employee-pending-card" key={email}><span className="employee-avatar">{initials}</span><span className="employee-pending-identity"><b>{name}</b><small>{email} · Minta peran {role}</small></span><span className="employee-pending-status">{approvalStatus}</span><button type="button" className="owner-primary-btn" onClick={() => approveAccount(email)}>Setujui</button></article>;
         }) : <p className="employee-empty">Tidak ada akun baru yang menunggu verifikasi.</p>}</div>
       </section>
 

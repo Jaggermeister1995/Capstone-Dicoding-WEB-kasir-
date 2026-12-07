@@ -2,21 +2,9 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Sidebar from "../components/Sidebar.jsx";
 import Topbar from "../components/Topbar.jsx";
-import { loadAuthRuntime } from "../services/runtimeScripts.js";
-
-function readSession() {
-  try { return JSON.parse(localStorage.getItem("webkasir_session") || "{}"); }
-  catch { return {}; }
-}
-
-function readAccount(session) {
-  const email = String(session.email || "").toLowerCase();
-  if (!email) return null;
-  try {
-    const users = JSON.parse(localStorage.getItem("webkasir_users") || "{}");
-    return users[email] || window.WebKasirAuth?.demoUsers?.[email] || null;
-  } catch { return null; }
-}
+import ServiceErrorNotice from "../components/shared/ServiceErrorNotice.jsx";
+import { getCurrentAuthProfile, routeForRole, signOut } from "../services/supabaseAuth.js";
+import { supabase } from "../lib/supabaseClient.js";
 
 export default function DashboardLayout({ role, activePage, onNavigate, title, children }) {
   const [authStatus, setAuthStatus] = useState("loading");
@@ -26,46 +14,51 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
 
   useEffect(() => {
     let active = true;
-    const validateSession = (session = readSession()) => {
-      const account = readAccount(session);
-      if (!account || account.deleted || account.approved === false) {
-        localStorage.removeItem("webkasir_session");
-        window.location.replace("#/login");
-        return;
-      }
-      const normalizedEmail = String(session.email || "").toLowerCase();
-      const displayName = account.name || session.name;
-      if (session.email !== normalizedEmail || (account.name && session.name !== account.name)) {
-        const nextSession = { ...session, email: normalizedEmail, name: displayName };
+    const validateSession = async () => {
+      try {
+        const auth = await getCurrentAuthProfile();
+        if (!active) return;
+        if (!auth?.user) {
+          localStorage.removeItem("webkasir_session");
+          window.location.replace("#/login");
+          return;
+        }
+        const { profile } = auth;
+        if (!profile) throw new Error("Profil akun tidak ditemukan. Pastikan migration profiles sudah dijalankan.");
+        if (!profile.approved || profile.frozen) {
+          const message = profile.frozen
+            ? "Akun sedang dibekukan. Hubungi Pemilik atau Admin."
+            : "Akun masih menunggu persetujuan Pemilik atau Admin.";
+          sessionStorage.setItem("webkasir_auth_notice", message);
+          await signOut();
+          localStorage.removeItem("webkasir_session");
+          window.location.replace("#/login");
+          return;
+        }
+        const nextSession = { name: profile.name || profile.email, role: profile.role, email: profile.email };
         localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
         window.dispatchEvent(new CustomEvent("accountnamechange", { detail: { name: nextSession.name } }));
+        if (routeForRole(profile.role) !== role) {
+          window.location.replace(`#/${routeForRole(profile.role)}`);
+          return;
+        }
+        setFrozen(profile.frozen === true);
+        setAuthStatus("ready");
+      } catch {
+        if (active) setAuthStatus("error");
       }
-      setFrozen(account.frozen === true);
-      setAuthStatus("ready");
     };
 
-    const refreshFromStorage = (event) => {
-      if (event?.type === "storage" && event.key !== "webkasir_users" && event.key !== "webkasir_session") return;
-      validateSession();
-    };
-    const updateEmail = (event) => {
-      if (!event.detail?.email) return;
-      validateSession({ ...readSession(), email: event.detail.email });
-    };
-
-    loadAuthRuntime().then(() => {
-      if (active) validateSession();
-    }).catch(() => {
-      if (active) setAuthStatus("error");
+    void validateSession();
+    const onFocus = () => { void validateSession(); };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") window.location.replace("#/login");
     });
-    window.addEventListener("storage", refreshFromStorage);
-    window.addEventListener("focus", refreshFromStorage);
-    window.addEventListener("accountemailchange", updateEmail);
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
-      window.removeEventListener("storage", refreshFromStorage);
-      window.removeEventListener("focus", refreshFromStorage);
-      window.removeEventListener("accountemailchange", updateEmail);
+      window.removeEventListener("focus", onFocus);
+      subscription?.unsubscribe();
     };
   }, []);
 
@@ -93,14 +86,18 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
     setMobileOpen(false);
   }
 
-  function logout(force = false) {
+  async function logout(force = false) {
     if (!force && !window.confirm("Keluar dari akun?")) return;
+    try { await signOut(); } catch {}
     localStorage.removeItem("webkasir_session");
     window.location.hash = "/login";
   }
 
   if (authStatus === "loading") return <div className="dashboard-guard" role="status">Memeriksa sesi akun…</div>;
-  if (authStatus === "error") return <div className="dashboard-guard" role="alert">Sesi akun belum dapat diperiksa. Muat ulang halaman untuk mencoba lagi.</div>;
+  if (authStatus === "error") return <div className="dashboard-guard" role="alert">
+    <p>Sesi akun belum dapat diperiksa. Periksa koneksi lalu muat ulang halaman.</p>
+    <button type="button" className="owner-primary-btn" onClick={() => window.location.reload()}>Muat ulang</button>
+  </div>;
 
   return (
     <>
@@ -108,6 +105,7 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
         <Sidebar role={role} activePage={activePage} onNavigate={navigate} collapsed={collapsed} mobileOpen={mobileOpen} onHide={hideSidebar} onLogout={() => logout()} onBackdropClick={() => setMobileOpen(false)} />
         <div className="main">
           <Topbar title={title} onOpenSidebar={openSidebar} />
+          <ServiceErrorNotice />
           {children}
         </div>
       </div>

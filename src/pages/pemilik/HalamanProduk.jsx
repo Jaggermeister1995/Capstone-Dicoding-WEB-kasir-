@@ -4,7 +4,7 @@ import DeleteButton from "../../components/shared/ButtonDelete.jsx";
 import AddButton from "../../components/shared/ButtonAdd.jsx";
 import Button from "../../components/shared/Button.jsx";
 import { Tabel_Produk } from "../../components/shared/Tabel.jsx";
-import { getDefaultProducts, persistProducts, productDateLabel, PRODUCT_STORAGE_KEY, readProducts, subscribeToProducts } from "../../services/productStorage.js";
+import { persistProducts, productDateLabel, readProducts, subscribeToProducts } from "../../services/productStorage.js";
 
 const CATEGORIES = ["Semua", "Makanan", "Minuman", "Tambahan"];
 const rupiah = (amount) => `Rp${Math.round(Number(amount) || 0).toLocaleString("id-ID")}`;
@@ -27,11 +27,6 @@ export default function ProductPage() {
   const [editor, setEditor] = useState({ open: false, product: null });
 
   useEffect(() => {
-    if (localStorage.getItem(PRODUCT_STORAGE_KEY) === null) {
-      const defaults = getDefaultProducts();
-      setProducts(defaults);
-      persistProducts(defaults).catch(() => {});
-    }
     return subscribeToProducts((nextProducts) => {
       setProducts(nextProducts);
       setSelectedIds(new Set());
@@ -90,38 +85,46 @@ export default function ProductPage() {
     const nextProducts = existingIndex >= 0
       ? products.map((product, index) => index === existingIndex ? savedProduct : product)
       : [savedProduct, ...products];
-    setProducts(nextProducts);
-    setSelectedIds(new Set());
-    setEditor({ open: false, product: null });
-    notify(existing ? "Perubahan produk berhasil disimpan." : "Produk berhasil ditambahkan.");
     try {
       await persistProducts(nextProducts);
-    } catch {
-      notify("Produk tersimpan di perangkat ini, tetapi belum tersinkron ke server.");
+      setProducts(nextProducts);
+      setSelectedIds(new Set());
+      setEditor({ open: false, product: null });
+      notify(existing ? "Perubahan produk berhasil disimpan di Supabase." : "Produk berhasil ditambahkan ke Supabase.");
+    } catch (error) {
+      notify(`Produk belum tersimpan: ${error.message}`);
     }
   }
 
-  function deleteSelectedProducts() {
+  async function deleteSelectedProducts() {
     if (!selectedProducts.length) return;
     const summary = selectedProducts.length === 1 ? `produk “${selectedProducts[0].name}”` : `${selectedProducts.length} produk yang dipilih`;
     if (!window.confirm(`Hapus ${summary}? Produk ini tidak dapat dipulihkan.`)) return;
     const selected = new Set(selectedProducts.map((product) => String(product.id)));
     const nextProducts = products.filter((product) => !selected.has(String(product.id)));
-    setProducts(nextProducts);
-    setSelectedIds(new Set());
-    persistProducts(nextProducts).catch(() => notify("Perubahan belum tersinkron. Pastikan server kasir berjalan."));
-    notify(selectedProducts.length === 1 ? `Produk ${selectedProducts[0].name} dihapus.` : `${selectedProducts.length} produk dihapus.`);
+    try {
+      await persistProducts(nextProducts);
+      setProducts(nextProducts);
+      setSelectedIds(new Set());
+      notify(selectedProducts.length === 1 ? `Produk ${selectedProducts[0].name} dihapus dari Supabase.` : `${selectedProducts.length} produk dihapus dari Supabase.`);
+    } catch (error) {
+      notify(`Produk belum terhapus: ${error.message}`);
+    }
   }
 
-  function toggleFrozenSelectedProducts() {
+  async function toggleFrozenSelectedProducts() {
     if (!selectedProducts.length) return;
     const frozen = !allSelectedProductsFrozen;
     const selected = new Set(selectedProducts.map((product) => String(product.id)));
     const nextProducts = products.map((product) => selected.has(String(product.id)) ? { ...product, frozen, updated: productDateLabel() } : product);
-    setProducts(nextProducts);
-    setSelectedIds(new Set());
-    persistProducts(nextProducts).catch(() => notify("Perubahan belum tersinkron. Pastikan server kasir berjalan."));
-    notify(frozen ? `${selectedProducts.length} menu dibekukan.` : `${selectedProducts.length} menu diaktifkan kembali.`);
+    try {
+      await persistProducts(nextProducts);
+      setProducts(nextProducts);
+      setSelectedIds(new Set());
+      notify(frozen ? `${selectedProducts.length} menu dibekukan.` : `${selectedProducts.length} menu diaktifkan kembali.`);
+    } catch (error) {
+      notify(`Status menu belum berubah: ${error.message}`);
+    }
   }
 
   return (
