@@ -67,10 +67,7 @@ export async function saveSalesTransaction(transaction) {
   });
 
   let { error } = await supabase.from("transaksi").insert(rows);
-  if (error && missingEmployeeColumns(error)) {
-    const rowsWithoutEmployee = rows.map(({ employee_email, employee_name, ...row }) => row);
-    ({ error } = await supabase.from("transaksi").insert(rowsWithoutEmployee));
-  }
+  if (error && missingEmployeeColumns(error)) throw new Error("Kolom identitas Karyawan belum ada di tabel transaksi. Jalankan migrasi 20261209150000_add_transaction_employee_identity.sql di Supabase.");
   if (!error) {
     await refreshTransactionsFromSupabase({ force: true });
     return { alreadySaved: false };

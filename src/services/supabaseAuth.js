@@ -79,6 +79,7 @@ export async function signUpWithProfile({ email, password, name, requestedRole }
       data: {
         name: name.trim(),
         requested_role: requestedRole || "karyawan",
+        bootstrap_owner: signupStatus.bootstrap_owner === true,
         pending_signup_cancel_token: cancelToken,
       },
     },
@@ -194,12 +195,45 @@ export async function reviewAuthAccount(userId) {
 }
 
 export async function listAuthProfiles() {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(PROFILE_FIELDS)
-    .order("created_at", { ascending: true });
-  if (error) throw new Error(`Daftar profil belum dapat dimuat: ${error.message}`);
-  return data || [];
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw new Error(sessionError.message);
+  if (!session?.access_token) throw new Error("Sesi Supabase Auth diperlukan untuk melihat akun.");
+  const response = await fetch("/api/v1/accounts/list", {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Daftar akun belum dapat dimuat.");
+  return result;
+}
+
+export async function createAuthAccount({ email, name, requestedRole, password }) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw new Error(sessionError.message);
+  if (!session?.access_token) throw new Error("Sesi Admin berakhir. Masuk kembali untuk membuat akun.");
+
+  const response = await fetch("/api/v1/accounts/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ email: email.trim().toLowerCase(), name: name.trim(), requestedRole, password }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Akun belum dapat dibuat.");
+  return result;
+}
+
+export async function manageAuthAccount({ userId, action }) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw new Error(sessionError.message);
+  if (!session?.access_token) throw new Error("Sesi Admin berakhir. Masuk kembali untuk mengelola akun.");
+
+  const response = await fetch("/api/v1/accounts/manage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ userId, action }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Perubahan akun belum tersimpan.");
+  return result;
 }
 
 export async function signOut() {

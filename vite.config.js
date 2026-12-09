@@ -5,7 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 
 const httpsCertificate = "certs/server.crt";
 const httpsKey = "certs/server.key";
-const httpsOptions = existsSync(httpsCertificate) && existsSync(httpsKey)
+const useHttps = process.env.WEB_KASIR_HTTPS === "1";
+const hasHttpsCertificate = existsSync(httpsCertificate) && existsSync(httpsKey);
+if (useHttps && !hasHttpsCertificate) {
+  throw new Error("Sertifikat HTTPS belum ada. Jalankan npm run setup-https -- ALAMAT_IP_LAN terlebih dahulu.");
+}
+const httpsOptions = useHttps
   ? { key: readFileSync(httpsKey), cert: readFileSync(httpsCertificate) }
   : undefined;
 

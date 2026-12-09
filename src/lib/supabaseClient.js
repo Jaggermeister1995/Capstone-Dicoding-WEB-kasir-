@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const supabaseConfigured = Boolean(url && key);
+export const supabaseConfigError = "Supabase belum dikonfigurasi. Salin .env.example ke .env.local, isi URL dan publishable key dari proyek Supabase, lalu mulai ulang server.";
 
 async function axiosFetch(input, init = {}) {
   const request = input instanceof Request ? input : null;
@@ -46,6 +48,25 @@ async function axiosFetch(input, init = {}) {
   });
 }
 
-export const supabase = createClient(url, key, {
-  global: { fetch: axiosFetch },
+const unavailableAuth = new Proxy({}, {
+  get(_target, property) {
+    if (property === "onAuthStateChange") {
+      return () => ({ data: { subscription: { unsubscribe() {} } } });
+    }
+    return async () => { throw new Error(supabaseConfigError); };
+  },
 });
+
+const unavailableClient = new Proxy({}, {
+  get(_target, property) {
+    if (property === "auth") return unavailableAuth;
+    if (property === "from" || property === "rpc") {
+      return () => { throw new Error(supabaseConfigError); };
+    }
+    return undefined;
+  },
+});
+
+export const supabase = supabaseConfigured
+  ? createClient(url, key, { global: { fetch: axiosFetch } })
+  : unavailableClient;

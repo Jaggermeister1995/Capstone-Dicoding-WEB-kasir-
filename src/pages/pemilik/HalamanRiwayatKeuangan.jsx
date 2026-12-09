@@ -7,6 +7,8 @@ import DeleteButton from "../../components/shared/ButtonDelete.jsx";
 import SaveButton from "../../components/shared/ButtonSave.jsx";
 import Tabel, { BarisRiwayatPemilik } from "../../components/shared/Tabel.jsx";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
+import { deleteOperatingExpenses, fetchStoreFinance, insertOperatingExpense, migrateLegacyStoreFinance, saveStorePaymentSettings } from "../../services/supabaseStoreFinance.js";
+import { reportServiceError } from "../../services/serviceErrors.js";
 
 const EXPENSES_KEY = "webkasir_expenses";
 const QRIS_KEY = "webkasir_qris";
@@ -111,11 +113,29 @@ export default function HalamanRiwayatKeuangan() {
 
   useEffect(() => {
     const unsubscribeTransactions = subscribeToTransactions(setTransactions);
+    let active = true;
+    (async () => {
+      try {
+        await migrateLegacyStoreFinance({ expenses: readExpenses(), qrisImage: localStorage.getItem(QRIS_KEY) || DEFAULT_QRIS, bankAccount: readBankAccount() });
+        const finance = await fetchStoreFinance();
+        if (!active) return;
+        setExpenses(finance.expenses);
+        setQrisImage(finance.qrisImage);
+        setBankAccount(finance.bankAccount);
+      } catch (financeError) {
+        if (active) reportServiceError("store-finance", financeError.message || "Data keuangan belum dapat dimuat dari Supabase.", () => window.location.reload());
+      }
+    })();
     const refresh = () => {
-      setExpenses(readExpenses());
       setEmployeeAccounts(readEmployeeAccounts());
-      setQrisImage(localStorage.getItem(QRIS_KEY) || DEFAULT_QRIS);
-      setBankAccount(readBankAccount());
+      fetchStoreFinance().then((finance) => {
+        if (!active) return;
+        setExpenses(finance.expenses);
+        setQrisImage(finance.qrisImage);
+        setBankAccount(finance.bankAccount);
+      }).catch((financeError) => {
+        if (active) reportServiceError("store-finance", financeError.message || "Data keuangan toko belum dapat dimuat.", refresh);
+      });
     };
     const onStorage = (event) => {
       if (!event.key || ["webkasir_transactions", "webkasir_users", EXPENSES_KEY, QRIS_KEY, BANK_KEY].includes(event.key)) refresh();
@@ -126,6 +146,7 @@ export default function HalamanRiwayatKeuangan() {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      active = false;
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("webkasir-transactions-change", onTransactionsChange);
       window.removeEventListener("focus", refresh);
@@ -226,13 +247,16 @@ export default function HalamanRiwayatKeuangan() {
     setEmployeeFilter((current) => options[(options.indexOf(current) + 1) % options.length]);
   }
 
-  function deleteSelectedExpenses() {
+  async function deleteSelectedExpenses() {
     if (!selectedExpenseIds.size) return;
-    const next = expenses.filter((expense) => !selectedExpenseIds.has(String(expense.id)));
-    localStorage.setItem(EXPENSES_KEY, JSON.stringify(next));
-    setExpenses(next);
-    setSelectedExpenseIds(new Set());
-    notify(`${selectedExpenseIds.size} pengeluaran dihapus.`);
+    const ids = [...selectedExpenseIds];
+    try {
+      await deleteOperatingExpenses(ids);
+      setExpenses((current) => current.filter((expense) => !selectedExpenseIds.has(String(expense.id))));
+      setSelectedExpenseIds(new Set());
+      notify(`${ids.length} pengeluaran dihapus.`);
+      setError("");
+    } catch (financeError) { setError(financeError.message || "Pengeluaran belum dapat dihapus."); }
   }
 
   function openExpenseDialog() {
@@ -241,19 +265,21 @@ export default function HalamanRiwayatKeuangan() {
     setDialog("expense");
   }
 
-  function saveExpense(event) {
+  async function saveExpense(event) {
     event.preventDefault();
     const amount = Number(expenseDraft.amount);
     if (!expenseDraft.date || !expenseDraft.note.trim() || !(amount > 0)) {
       setError("Lengkapi tanggal, catatan, dan nominal pengeluaran.");
       return;
     }
-    const next = [...expenses, { id: `EXP-${Date.now()}`, date: expenseDraft.date, note: expenseDraft.note.trim(), amount, createdAt: new Date().toISOString() }];
-    localStorage.setItem(EXPENSES_KEY, JSON.stringify(next));
-    setExpenses(next);
-    setSelectedExpenseIds(new Set());
-    setDialog(null);
-    notify("Pengeluaran berhasil dicatat.");
+    try {
+      const saved = await insertOperatingExpense({ id: `EXP-${Date.now()}`, date: expenseDraft.date, note: expenseDraft.note.trim(), amount });
+      setExpenses((current) => [...current, saved]);
+      setSelectedExpenseIds(new Set());
+      setDialog(null);
+      setError("");
+      notify("Pengeluaran berhasil dicatat.");
+    } catch (financeError) { setError(financeError.message || "Pengeluaran belum dapat disimpan."); }
   }
 
   function openAccountDialog() {
@@ -262,17 +288,20 @@ export default function HalamanRiwayatKeuangan() {
     setDialog("account");
   }
 
-  function saveAccount(event) {
+  async function saveAccount(event) {
     event.preventDefault();
     const number = accountDraft.number.trim();
     const owner = accountDraft.owner.trim();
     if (!/^\d{6,30}$/.test(number)) return setError("Masukkan nomor rekening yang valid (6–30 digit).");
     if (!owner) return setError("Nama pemilik rekening wajib diisi.");
     const next = { bank: accountDraft.bank, number, owner };
-    localStorage.setItem(BANK_KEY, JSON.stringify(next));
-    setBankAccount(next);
-    setDialog(null);
-    notify("Informasi rekening berhasil disimpan.");
+    try {
+      await saveStorePaymentSettings({ qrisImage, bankAccount: next });
+      setBankAccount(next);
+      setDialog(null);
+      setError("");
+      notify("Informasi rekening berhasil disimpan.");
+    } catch (financeError) { setError(financeError.message || "Informasi rekening belum dapat disimpan."); }
   }
 
   async function chooseQris(event) {
@@ -291,12 +320,15 @@ export default function HalamanRiwayatKeuangan() {
     }
   }
 
-  function saveQris() {
+  async function saveQris() {
     if (!qrisDraft) return setError("Pilih gambar QRIS terlebih dahulu.");
-    localStorage.setItem(QRIS_KEY, qrisDraft);
-    setQrisImage(qrisDraft);
-    setDialog(null);
-    notify("Gambar QRIS berhasil diperbarui.");
+    try {
+      await saveStorePaymentSettings({ qrisImage: qrisDraft, bankAccount });
+      setQrisImage(qrisDraft);
+      setDialog(null);
+      setError("");
+      notify("Gambar QRIS berhasil diperbarui.");
+    } catch (financeError) { setError(financeError.message || "Gambar QRIS belum dapat disimpan."); }
   }
 
   function openQrisDialog(mode) {

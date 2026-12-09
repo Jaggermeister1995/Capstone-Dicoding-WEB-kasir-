@@ -8,6 +8,7 @@ import Button from "../../components/shared/Button.jsx";
 import PopupPembayaran, { DetailRiwayat, DialogMintaHapus } from "../../components/shared/WindowPopup.jsx";
 import { Tabel_Riwayat_karyawan } from "../../components/shared/Tabel.jsx";
 import { readProducts, subscribeToProducts } from "../../services/productStorage.js";
+import { fetchStorePaymentSettings } from "../../services/supabaseStoreFinance.js";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { saveSalesTransaction } from "../../services/supabaseSales.js";
@@ -112,12 +113,23 @@ export default function HalamanKaryawan() {
   useEffect(() => subscribeToTransactions(setTransactions), []);
 
   useEffect(() => {
+    let active = true;
+    const refresh = () => fetchStorePaymentSettings().then(({ qrisImage: image, bankAccount: account }) => {
+      if (!active) return;
+      setQrisImage(image);
+      setBankAccount(account);
+    }).catch((error) => {
+      if (active) reportServiceError("store-finance", error.message || "Pengaturan pembayaran toko belum dapat dimuat.", refresh);
+    });
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, []);
+
+  useEffect(() => {
     const refreshShared = (event) => {
-      if (!event?.key || [TRANSACTION_DELETE_REQUESTS_KEY, "webkasir_qris", "webkasir_bank_account"].includes(event.key)) {
+      if (!event?.key || event.key === TRANSACTION_DELETE_REQUESTS_KEY) {
         setDeleteRequests(readDeleteRequests());
-        setQrisImage(localStorage.getItem("webkasir_qris") || "/SVG/qris-ayam-goreng.jpeg");
-        try { setBankAccount(JSON.parse(localStorage.getItem("webkasir_bank_account") || "null")); }
-        catch { setBankAccount(null); }
       }
     };
     window.addEventListener("storage", refreshShared);

@@ -1,7 +1,8 @@
 import express from "express";
 import Joi from "joi";
+import { createClient } from "@supabase/supabase-js";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 async function loadLocalSupabaseConfig() {
@@ -17,31 +18,7 @@ async function loadLocalSupabaseConfig() {
 
 await loadLocalSupabaseConfig();
 const port = Number(process.env.PORT || process.env.API_PORT || 3001);
-const storePath = resolve("data/shared-store.json");
 const authCache = new Map();
-let state = { productsInitialized: false, sharedInitialized: false, products: [], shared: {} };
-let writeQueue = Promise.resolve();
-
-try {
-  state = { ...state, ...JSON.parse(await readFile(storePath, "utf8")) };
-} catch (error) {
-  if (error.code !== "ENOENT") throw error;
-}
-
-// Sales and product data are stored directly in Supabase.
-delete state.transactions;
-delete state.transactionsInitialized;
-state.shared ||= {};
-delete state.shared.webkasir_transactions;
-
-function canShareKey(key) {
-  return typeof key === "string" && key.startsWith("webkasir_") && ![
-    "webkasir_session",
-    "webkasir_email",
-    "webkasir_transactions",
-    "webkasir_products",
-  ].includes(key);
-}
 
 const sharedKeyPattern = /^webkasir_(?!session$|email$|transactions$|products$)[a-z0-9_]+$/;
 const schemaMessages = {
@@ -72,6 +49,16 @@ const bodySchemas = {
     userId: Joi.string().guid({ version: ["uuidv4", "uuidv5"] }).required(),
     cancelToken: Joi.string().min(32).max(128).required(),
   }).unknown(false).messages(schemaMessages),
+  accountCreate: Joi.object({
+    email: Joi.string().email().max(254).required(),
+    name: Joi.string().trim().min(1).max(80).required(),
+    requestedRole: Joi.string().valid("pemilik", "karyawan", "admin").required(),
+    password: Joi.string().min(8).max(128).required(),
+  }).unknown(false).messages(schemaMessages),
+  accountManage: Joi.object({
+    userId: Joi.string().guid({ version: ["uuidv4", "uuidv5"] }).required(),
+    action: Joi.string().valid("freeze", "unfreeze", "delete").required(),
+  }).unknown(false).messages(schemaMessages),
 };
 
 function validateBody(schema) {
@@ -92,21 +79,6 @@ function validateBody(schema) {
     request.body = value;
     next();
   };
-}
-
-function updateSharedValue(key, value) {
-  state.shared[key] = value;
-}
-
-function persist() {
-  const nextWrite = writeQueue.catch(() => {}).then(async () => {
-    const temporaryPath = `${storePath}.tmp`;
-    await mkdir(resolve("data"), { recursive: true });
-    await writeFile(temporaryPath, JSON.stringify(state, null, 2), "utf8");
-    await rename(temporaryPath, storePath);
-  });
-  writeQueue = nextWrite;
-  return nextWrite;
 }
 
 const app = express();
@@ -176,6 +148,7 @@ async function requireActiveAuth(request, response, next) {
     if (cached && cached.expiresAt > Date.now()) {
       request.authProfile = cached.profile;
       request.authUser = cached.user;
+      request.authToken = accessToken;
       return next();
     }
     const authResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
@@ -194,6 +167,7 @@ async function requireActiveAuth(request, response, next) {
 
     request.authUser = user;
     request.authProfile = profile;
+    request.authToken = accessToken;
     authCache.set(cacheKey, { user, profile, expiresAt: Date.now() + 10000 });
     if (authCache.size > 1000) {
       for (const [key, entry] of authCache) if (entry.expiresAt <= Date.now()) authCache.delete(key);
@@ -223,76 +197,217 @@ function protectSharedKey(request, response, next) {
   next();
 }
 
+function createAuthenticatedSupabaseClient(request) {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
+  if (!supabaseUrl || !publishableKey || !request.authToken) return null;
+  return createClient(supabaseUrl, publishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${request.authToken}` } },
+  });
+}
+
 app.use("/api/v1", requireActiveAuth);
 
 api.all(["/transactions", "/transactions/bootstrap"], (_request, response) => {
   response.status(410).json({ error: "Riwayat transaksi disimpan langsung ke Supabase." });
 });
 
-api.get("/state", (request, response) => {
-  if (["pemilik", "admin"].includes(request.authProfile.role)) return response.json(state);
-  const shared = { ...state.shared };
-  for (const key of ["webkasir_users", "webkasir_admin_recovery_requests", "webkasir_account_change_requests", "webkasir_password_requests"]) {
-    delete shared[key];
-  }
-  response.json({ ...state, shared });
-});
-
-api.put("/shared/bootstrap", requireAccountManager, validateBody(bodySchemas.sharedBootstrap), async (request, response, next) => {
+api.get("/accounts/list", async (request, response) => {
+  if (!["admin", "pemilik"].includes(request.authProfile.role)) return response.status(403).json({ error: "Hanya Admin atau Pemilik yang dapat melihat daftar akun." });
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Daftar akun Supabase belum dikonfigurasi di server." });
   try {
-    if (state.sharedInitialized) {
-      return response.status(409).json({ error: "Data bersama sudah diinisialisasi." });
+    const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+    const users = [];
+    for (let page = 1; page <= 20; page += 1) {
+      const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) return response.status(502).json({ error: "Daftar pengguna Supabase belum dapat dimuat." });
+      users.push(...data.users);
+      if (data.users.length < 1000) break;
     }
-    const { shared } = request.body;
-    for (const [key, value] of Object.entries(shared)) {
-      if (canShareKey(key) && typeof value === "string") updateSharedValue(key, value);
+    const profilesResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id,email,name,role,requested_role,approved,frozen,approved_by_admin,approved_by_owner,created_at`, {
+      headers: { apikey: secret, Authorization: `Bearer ${secret}` },
+    });
+    if (!profilesResponse.ok) return response.status(502).json({ error: "Profil akun Supabase belum dapat dimuat." });
+    const profiles = new Map((await profilesResponse.json()).map((profile) => [profile.id, profile]));
+    return response.json(users.map((user) => {
+      const profile = profiles.get(user.id);
+      const requestedRole = profile?.requested_role || user.user_metadata?.requested_role || "karyawan";
+      return {
+        id: user.id,
+        email: user.email || "",
+        name: profile?.name || user.user_metadata?.name || user.email?.split("@")[0] || "Akun",
+        role: profile?.role || (requestedRole === "pemilik" ? "pemilik" : "karyawan"),
+        requested_role: requestedRole,
+        approved: profile?.approved || false,
+        frozen: profile?.frozen || false,
+        approved_by_admin: profile?.approved_by_admin || false,
+        approved_by_owner: profile?.approved_by_owner || false,
+        created_at: profile?.created_at || user.created_at,
+        email_confirmed: Boolean(user.email_confirmed_at || user.confirmed_at),
+      };
+    }));
+  } catch {
+    return response.status(502).json({ error: "Daftar akun Supabase belum dapat dimuat." });
+  }
+});
+
+api.post("/accounts/create", validateBody(bodySchemas.accountCreate), async (request, response) => {
+  if (request.authProfile.role !== "admin") return response.status(403).json({ error: "Hanya Admin yang dapat membuat akun." });
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Pembuatan akun belum dikonfigurasi di server." });
+  const { email, name, requestedRole, password } = request.body;
+  const client = createClient(supabaseUrl, secret, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+  const [{ data: userPage, error: usersError }, profilesResponse] = await Promise.all([
+    client.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+    fetch(`${supabaseUrl}/rest/v1/profiles?select=id,email,role,requested_role,approved,frozen`, {
+      headers: { apikey: secret, Authorization: `Bearer ${secret}` },
+    }),
+  ]);
+  if (usersError || !profilesResponse.ok) return response.status(502).json({ error: "Status akun belum dapat diperiksa di Supabase." });
+  const profileRows = await profilesResponse.json();
+  const authUsers = userPage.users || [];
+  const authUsersById = new Map(authUsers.map((user) => [user.id, user]));
+  const linkedProfiles = profileRows.filter((profile) => authUsersById.has(profile.id));
+  const orphanEmailProfile = profileRows.find((profile) => !authUsersById.has(profile.id)
+    && String(profile.email || "").toLowerCase() === email.trim().toLowerCase());
+  if (orphanEmailProfile) return response.status(409).json({ error: "Email ini masih terhubung ke profil lama tanpa akun Auth. Minta pengelola project membersihkan profil lama di tabel public.profiles." });
+  const activeOwner = linkedProfiles.some((profile) => {
+    const authUser = authUsersById.get(profile.id);
+    return profile.role === "pemilik" && profile.approved && !profile.frozen && Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
+  });
+  // Only a real Owner profile blocks creating the first Owner. A stale
+  // requested_role value on an Admin/Karyawan account is not an Owner account.
+  const ownerExists = linkedProfiles.some((profile) => profile.role === "pemilik");
+  if (requestedRole === "pemilik" && ownerExists) return response.status(409).json({ error: "Akun Pemilik sudah ada. Hapus akun Pemilik lama yang belum aktif sebelum membuat yang baru." });
+  if (requestedRole !== "pemilik" && !activeOwner) return response.status(409).json({ error: "Buat akun Pemilik pertama sebelum membuat akun lain." });
+  const userMetadata = {
+    name,
+    requested_role: requestedRole,
+    bootstrap_owner: requestedRole === "pemilik",
+  };
+  const { data, error } = await client.auth.admin.createUser({
+    email: email.trim().toLowerCase(),
+    password,
+    email_confirm: true,
+    user_metadata: userMetadata,
+  });
+  if (error) return response.status(502).json({ error: error.message || "Akun belum dapat dibuat." });
+  let profileSaved = false;
+  try {
+    const profileQuery = new URLSearchParams({ id: `eq.${data.user.id}` });
+    const profileResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?${profileQuery}`, {
+      method: "PATCH",
+      headers: { apikey: secret, Authorization: `Bearer ${secret}`, "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify({ role: requestedRole, requested_role: requestedRole, approved: true, approved_by_admin: true, approved_by_owner: true, frozen: false, updated_at: new Date().toISOString() }),
+    });
+    const savedProfiles = profileResponse.ok ? await profileResponse.json() : [];
+    profileSaved = profileResponse.ok && savedProfiles.length > 0;
+  } catch {}
+  if (!profileSaved) {
+    try { await client.auth.admin.deleteUser(data.user.id); } catch {}
+    return response.status(502).json({ error: "Profil akun belum dapat diaktifkan. Akun baru dibatalkan; coba lagi." });
+  }
+  return response.json({ ok: true, userId: data.user?.id });
+});
+
+api.post("/accounts/manage", validateBody(bodySchemas.accountManage), async (request, response) => {
+  if (request.authProfile.role !== "admin") return response.status(403).json({ error: "Hanya Admin yang dapat mengelola akun dari dashboard ini." });
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan manajemen akun belum dikonfigurasi di server." });
+  const { userId, action } = request.body;
+  if (userId === request.authUser.id) return response.status(409).json({ error: "Akun Admin yang sedang digunakan tidak dapat diubah di sini." });
+  const headers = { apikey: secret, Authorization: `Bearer ${secret}` };
+  const profileQuery = new URLSearchParams({ id: `eq.${userId}`, select: "id,email,name,role,approved,frozen" });
+  const profileResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?${profileQuery}`, { headers });
+  if (!profileResponse.ok) return response.status(502).json({ error: "Profil akun belum dapat diperiksa di Supabase." });
+  const [target] = await profileResponse.json();
+  const adminClient = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  if (!target && action === "delete") {
+    const { data, error } = await adminClient.auth.admin.getUserById(userId);
+    if (error || !data.user) return response.status(404).json({ error: "Akun Supabase tidak ditemukan." });
+    if (data.user.user_metadata?.requested_role === "pemilik" && (data.user.email_confirmed_at || data.user.confirmed_at)) {
+      return response.status(403).json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." });
     }
-    state.sharedInitialized = true;
-    await persist();
-    response.json(state);
-  } catch (error) {
-    next(error);
+    const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+    if (deleteError) return response.status(502).json({ error: deleteError.message || "Undangan belum dapat dibatalkan." });
+    return response.json({ ok: true });
   }
+  if (!target) return response.status(404).json({ error: "Akun Supabase tidak ditemukan." });
+  if (target.role === "pemilik") return response.status(403).json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." });
+  if (["freeze", "delete"].includes(action) && target.role === "admin" && target.approved && !target.frozen) {
+    const query = new URLSearchParams({ role: "eq.admin", approved: "eq.true", frozen: "eq.false", select: "id" });
+    const responseAdmins = await fetch(`${supabaseUrl}/rest/v1/profiles?${query}`, { headers });
+    if (!responseAdmins.ok) return response.status(502).json({ error: "Jumlah Admin aktif belum dapat diperiksa." });
+    if ((await responseAdmins.json()).length <= 1) return response.status(409).json({ error: "Admin aktif terakhir tidak dapat dibekukan atau dihapus." });
+  }
+  if (action === "delete") {
+    const { error } = await adminClient.auth.admin.deleteUser(userId);
+    if (error) return response.status(502).json({ error: error.message || "Akun belum dapat dihapus." });
+    return response.json({ ok: true });
+  }
+  const query = new URLSearchParams({ id: `eq.${userId}` });
+  const updateResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?${query}`, {
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ frozen: action === "freeze", updated_at: new Date().toISOString() }),
+  });
+  if (!updateResponse.ok) return response.status(502).json({ error: "Status akun belum dapat diperbarui di Supabase." });
+  return response.json({ ok: true, frozen: action === "freeze" });
 });
 
-api.put("/shared", validateBody(bodySchemas.sharedWrite), protectSharedKey, async (request, response, next) => {
-  try {
-    const { key, value } = request.body;
-    updateSharedValue(key, value);
-    state.sharedInitialized = true;
-    await persist();
-    response.json({ ok: true });
-  } catch (error) {
-    next(error);
-  }
+api.get("/state", async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk data bersama." });
+  const { data, error } = await supabase.rpc("app_shared_get_state");
+  if (error) return response.status(502).json({ error: error.message || "Data bersama belum dapat dimuat dari Supabase." });
+  response.json(data);
 });
 
-api.delete("/shared", validateBody(bodySchemas.sharedDelete), protectSharedKey, async (request, response, next) => {
-  try {
-    const { key } = request.body;
-    delete state.shared[key];
-    state.sharedInitialized = true;
-    await persist();
-    response.json({ ok: true });
-  } catch (error) {
-    next(error);
+api.put("/shared/bootstrap", requireAccountManager, validateBody(bodySchemas.sharedBootstrap), async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk inisialisasi data bersama." });
+  const { data, error } = await supabase.rpc("app_shared_bootstrap", { initial_shared: request.body.shared });
+  if (error) {
+    const status = /sudah diinisialisasi/i.test(error.message || "") ? 409 : 502;
+    return response.status(status).json({ error: error.message || "Data bersama belum dapat diinisialisasi di Supabase." });
   }
+  response.json(data);
+});
+
+api.put("/shared", validateBody(bodySchemas.sharedWrite), protectSharedKey, async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk menyimpan data bersama." });
+  const { key, value } = request.body;
+  const { error } = await supabase.rpc("app_shared_write", { item_key: key, item_value: value });
+  if (error) return response.status(502).json({ error: error.message || "Data bersama belum dapat disimpan ke Supabase." });
+  response.json({ ok: true });
+});
+
+api.delete("/shared", validateBody(bodySchemas.sharedDelete), protectSharedKey, async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk menghapus data bersama." });
+  const { error } = await supabase.rpc("app_shared_delete", { item_key: request.body.key });
+  if (error) return response.status(502).json({ error: error.message || "Data bersama belum dapat dihapus dari Supabase." });
+  response.json({ ok: true });
 });
 
 api.put("/products", (_request, response) => {
   response.status(410).json({ error: "Data produk disimpan langsung ke Supabase." });
 });
 
-api.delete("/products/legacy", requireAccountManager, async (_request, response, next) => {
-  try {
-    delete state.products;
-    delete state.productsInitialized;
-    delete state.shared.webkasir_products;
-    await persist();
-    response.json({ ok: true });
-  } catch (error) {
-    next(error);
-  }
+api.delete("/products/legacy", requireAccountManager, async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk pembersihan data produk lama." });
+  const { error } = await supabase.rpc("app_shared_delete", { item_key: "webkasir_products" });
+  if (error) return response.status(502).json({ error: error.message || "Data produk lama belum dapat dibersihkan." });
+  response.json({ ok: true });
 });
 
 app.use("/api/v1", api);

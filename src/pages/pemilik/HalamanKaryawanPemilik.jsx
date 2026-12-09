@@ -3,7 +3,7 @@ import Tabel from "../../components/shared/Tabel.jsx";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { deleteSalesTransaction } from "../../services/supabaseSales.js";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
-import { listAuthProfiles, reviewAuthAccount } from "../../services/supabaseAuth.js";
+import { listAuthProfiles } from "../../services/supabaseAuth.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const ADMIN_RECOVERY_REQUESTS_KEY = "webkasir_admin_recovery_requests";
@@ -110,11 +110,6 @@ export default function HalamanKaryawanPemilik({ onToast }) {
 
   const allAccounts = authProfiles.map((profile) => [profile.email, profile]);
   const activeEmployees = allAccounts.filter(([, user]) => user.role === "karyawan" && user.approved !== false);
-  const pendingAccounts = allAccounts.filter(([, user]) =>
-    ["karyawan", "admin", "pemilik"].includes(user.requested_role || user.role)
-    && user.approved === false
-    && user.approved_by_owner === false
-  );
   const pendingDeleteRequests = deleteRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingRecoveryRequests = recoveryRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingAccountRequests = accountRequests.filter((request) => request.status === "pending" && request.role === "karyawan").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
@@ -195,21 +190,6 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     delete next[normalizedEmail];
     updateUsers(next);
     onToast(`Akun ${user.name || normalizedEmail} dihapus.`);
-  }
-
-  async function approveAccount(email) {
-    const normalizedEmail = email.toLowerCase();
-    const profile = authProfiles.find((item) => item.email.toLowerCase() === normalizedEmail);
-    if (!profile || profile.approved) return;
-    try {
-      await reviewAuthAccount(profile.id);
-      setAuthProfiles(await listAuthProfiles());
-      onToast(profile.requested_role === "karyawan" && !profile.approved_by_admin
-        ? `Persetujuan Pemilik tersimpan. Akun ${profile.name || email} masih menunggu Admin.`
-        : `Akun ${profile.name || email} disetujui dan aktif di Supabase Auth.`);
-    } catch (error) {
-      onToast(error.message || "Persetujuan akun belum tersimpan.");
-    }
   }
 
   async function rejectRecoveryRequest(requestId) {
@@ -468,23 +448,6 @@ export default function HalamanKaryawanPemilik({ onToast }) {
 
   return (
     <main className="content owner-employees" id="ownerEmployeesView">
-      <section className="owner-panel employee-pending-panel">
-        <header className="owner-panel-heading"><div><h2>Perlu verifikasi</h2><p>Tinjau permintaan peran dari profil yang terdaftar di Supabase Auth.</p></div><span>{pendingAccounts.length.toLocaleString("id-ID")} akun</span></header>
-        {profileLoadError && <p className="runtime-error" role="alert">{profileLoadError}</p>}
-        <div className="employee-pending-list">{profileLoadError ? null : pendingAccounts.length ? pendingAccounts.map(([email, user]) => {
-          const requestedRole = user.requested_role || "karyawan";
-          const role = requestedRole === "admin" ? "Admin" : requestedRole === "pemilik" ? "Pemilik" : "Karyawan";
-          const name = user.name || `${role} baru`;
-          const initials = name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
-          const approvalStatus = requestedRole === "admin"
-            ? "Menunggu persetujuan Pemilik"
-            : requestedRole === "pemilik"
-              ? "Menunggu persetujuan Pemilik lain"
-              : user.approved_by_admin ? "Admin setuju · menunggu Pemilik" : "Menunggu persetujuan Admin dan Pemilik";
-          return <article className="employee-pending-card" key={email}><span className="employee-avatar">{initials}</span><span className="employee-pending-identity"><b>{name}</b><small>{email} · Minta peran {role}</small></span><span className="employee-pending-status">{approvalStatus}</span><button type="button" className="owner-primary-btn" onClick={() => approveAccount(email)}>Setujui</button></article>;
-        }) : <p className="employee-empty">Tidak ada akun baru yang menunggu verifikasi.</p>}</div>
-      </section>
-
       {pendingDeleteRequests.length > 0 && <section className="owner-panel employee-pending-panel">
         <header className="owner-panel-heading"><div><h2>Permintaan hapus pesanan</h2><p>Pesanan Karyawan hanya dihapus setelah Pemilik menyetujui.</p></div><span>{pendingDeleteRequests.length.toLocaleString("id-ID")} permintaan</span></header>
         <div className="employee-pending-list">{pendingDeleteRequests.map((request) => {
@@ -507,7 +470,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
         })}</div>
       </section>}
 
-      <section className="owner-panel employee-account-panel"><header className="owner-panel-heading"><div><h2>Akun Karyawan</h2><p>Semua akun Karyawan yang sudah terverifikasi bisa dihapus dari sini.</p></div></header><Tabel columns={["NAMA KARYAWAN", "EMAIL", "STATUS", "AKSI"]} ariaLabel="Akun Karyawan"><tbody>{activeEmployees.length ? activeEmployees.map(([email, user]) => <tr key={email}><td><b>{user.name || "Karyawan"}</b></td><td>{email}</td><td><span className="admin-active-status">Terverifikasi</span></td><td><button type="button" className="admin-delete-btn" onClick={() => deleteAccount(email, ["karyawan"])}>Hapus akun</button></td></tr>) : <tr><td className="history-empty" colSpan="4">Belum ada akun Karyawan yang terverifikasi.</td></tr>}</tbody></Tabel></section>
+      <section className="owner-panel employee-account-panel"><header className="owner-panel-heading"><div><h2>Akun Karyawan</h2><p>Akun aktif yang dibuat Admin, dapat dihapus dari sini.</p></div></header>{profileLoadError && <p className="runtime-error" role="alert">{profileLoadError}</p>}<Tabel columns={["NAMA KARYAWAN", "EMAIL", "STATUS", "AKSI"]} ariaLabel="Akun Karyawan"><tbody>{profileLoadError ? <tr><td className="history-empty" colSpan="4">Daftar akun belum dapat dimuat.</td></tr> : activeEmployees.length ? activeEmployees.map(([email, user]) => <tr key={email}><td><b>{user.name || "Karyawan"}</b></td><td>{email}</td><td><span className="admin-active-status">Aktif</span></td><td><button type="button" className="admin-delete-btn" onClick={() => deleteAccount(email, ["karyawan"])}>Hapus akun</button></td></tr>) : <tr><td className="history-empty" colSpan="4">Belum ada akun Karyawan yang aktif.</td></tr>}</tbody></Tabel></section>
 
       <section className="owner-panel employee-leaderboard"><header className="owner-panel-heading"><div><h2>Leaderboard karyawan</h2><p>Urutan berdasarkan jumlah pesanan yang diselesaikan.</p></div><span>Semua riwayat transaksi</span></header><Tabel columns={["PERINGKAT", "NAMA KARYAWAN", "PESANAN DILAYANI", "TOTAL PENJUALAN"]} ariaLabel="Peringkat karyawan"><tbody>{leaderboard.length ? leaderboard.map((employee, index) => <tr key={employee.email}><td><span className={`employee-rank${index < 3 ? ` employee-rank-top employee-rank-${index + 1}` : ""}`}>{index + 1}</span></td><td><b>{employee.name}</b><small className="employee-email">{employee.email}</small></td><td><b>{employee.orders.toLocaleString("id-ID")}</b></td><td><b>{rupiah(employee.sales)}</b></td></tr>) : <tr><td className="history-empty" colSpan="4">Belum ada karyawan atau transaksi tercatat.</td></tr>}</tbody></Tabel></section>
 

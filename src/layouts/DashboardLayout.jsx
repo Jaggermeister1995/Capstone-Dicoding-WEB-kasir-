@@ -8,12 +8,18 @@ import { supabase } from "../lib/supabaseClient.js";
 
 export default function DashboardLayout({ role, activePage, onNavigate, title, children }) {
   const [authStatus, setAuthStatus] = useState("loading");
+  const [authError, setAuthError] = useState("");
   const [frozen, setFrozen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const timeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setAuthError("Pemeriksaan sesi belum mendapat respons dari Supabase. Periksa koneksi, lalu coba lagi.");
+      setAuthStatus("error");
+    }, 15000);
     const validateSession = async () => {
       try {
         const auth = await getCurrentAuthProfile();
@@ -38,14 +44,20 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
         const nextSession = { name: profile.name || profile.email, role: profile.role, email: profile.email };
         localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
         window.dispatchEvent(new CustomEvent("accountnamechange", { detail: { name: nextSession.name } }));
-        if (routeForRole(profile.role) !== role) {
+        const expectedRole = role === "owner" ? "pemilik" : role === "employee" ? "karyawan" : role;
+        if (routeForRole(profile.role) !== expectedRole) {
           window.location.replace(`#/${routeForRole(profile.role)}`);
           return;
         }
         setFrozen(profile.frozen === true);
+        window.clearTimeout(timeoutId);
         setAuthStatus("ready");
-      } catch {
-        if (active) setAuthStatus("error");
+      } catch (error) {
+        window.clearTimeout(timeoutId);
+        if (active) {
+          setAuthError(error?.message || "Sesi akun belum dapat diperiksa. Periksa koneksi lalu coba lagi.");
+          setAuthStatus("error");
+        }
       }
     };
 
@@ -57,6 +69,7 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
     window.addEventListener("focus", onFocus);
     return () => {
       active = false;
+      window.clearTimeout(timeoutId);
       window.removeEventListener("focus", onFocus);
       subscription?.unsubscribe();
     };
@@ -95,8 +108,8 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
 
   if (authStatus === "loading") return <div className="dashboard-guard" role="status">Memeriksa sesi akun…</div>;
   if (authStatus === "error") return <div className="dashboard-guard" role="alert">
-    <p>Sesi akun belum dapat diperiksa. Periksa koneksi lalu muat ulang halaman.</p>
-    <button type="button" className="owner-primary-btn" onClick={() => window.location.reload()}>Muat ulang</button>
+    <p>{authError || "Sesi akun belum dapat diperiksa. Periksa koneksi lalu coba lagi."}</p>
+    <button type="button" className="owner-primary-btn" onClick={() => window.location.reload()}>Coba lagi</button>
   </div>;
 
   return (

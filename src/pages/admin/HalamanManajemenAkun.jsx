@@ -3,7 +3,7 @@ import DashboardLayout from "../../layouts/DashboardLayout.jsx";
 import { AdminPinGate } from "../../components/shared/WindowPopup.jsx";
 import Tabel from "../../components/shared/Tabel.jsx";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
-import { getCurrentAuthProfile, listAuthProfiles, reviewAuthAccount } from "../../services/supabaseAuth.js";
+import { createAuthAccount, getCurrentAuthProfile, listAuthProfiles, manageAuthAccount } from "../../services/supabaseAuth.js";
 
 const USERS_KEY = "webkasir_users";
 const PASSWORD_REQUESTS_KEY = "webkasir_password_requests";
@@ -74,10 +74,6 @@ function AccountHistory({ user, currentEmail }) {
   );
 }
 
-function RequestGroup({ title, description, count, children }) {
-  return <section className="admin-request-group"><header className="admin-request-heading"><div><h3>{title}</h3><p>{description}</p></div><span>{count}</span></header><div className="admin-pending-list">{children}</div></section>;
-}
-
 function AdminModal({ title, description, onClose, children, initialFocus = false, className = "" }) {
   const closeRef = useRef(onClose);
   const dialogRef = useRef(null);
@@ -109,53 +105,123 @@ function SummaryRows({ rows }) {
   return <div className="admin-review-summary">{rows.map(([label, value]) => <div key={label}><small>{label}</small><b>{value || "—"}</b></div>)}</div>;
 }
 
-function SupabaseAuthApprovalQueue({ onToast }) {
+function SupabaseAccountManager({ onToast }) {
   const [profiles, setProfiles] = useState([]);
   const [loadError, setLoadError] = useState("");
   const [savingId, setSavingId] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteDraft, setInviteDraft] = useState({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
+  const [inviteError, setInviteError] = useState("");
+  const [inviting, setInviting] = useState(false);
 
   async function refresh() {
     try {
-      setProfiles(await listAuthProfiles());
+      const nextProfiles = await listAuthProfiles();
+      setProfiles(nextProfiles);
+      const ownerExists = nextProfiles.some((profile) => profile.requested_role === "pemilik" || profile.role === "pemilik");
+      setInviteDraft((current) => ({ ...current, role: ownerExists ? (current.role === "pemilik" ? "karyawan" : current.role) : "pemilik" }));
       setLoadError("");
     } catch (error) {
       setLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
     }
   }
 
+  const ownerExists = profiles.some((profile) => profile.requested_role === "pemilik" || profile.role === "pemilik");
+  const ownerInvitePending = profiles.some((profile) => profile.requested_role === "pemilik" && !profile.email_confirmed);
+
   useEffect(() => {
     void refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
 
-  const pending = profiles.filter((profile) =>
-    profile.requested_role === "karyawan"
-    && profile.approved === false
-    && profile.approved_by_admin === false
-  );
+  async function sendInvite(event) {
+    event.preventDefault();
+    setInviteError("");
+    if (inviteDraft.password.length < 8) return setInviteError("Sandi awal minimal 8 karakter.");
+    if (inviteDraft.password !== inviteDraft.passwordConfirmation) return setInviteError("Konfirmasi sandi belum sama.");
+    setInviting(true);
+    try {
+      await createAuthAccount({ email: inviteDraft.email, name: inviteDraft.name, requestedRole: inviteDraft.role, password: inviteDraft.password });
+      await refresh();
+      setInviteDraft({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
+      setInviteOpen(false);
+      onToast(`Akun ${inviteDraft.email.trim().toLowerCase()} dibuat dan langsung aktif.`);
+    } catch (error) {
+      setInviteError(error.message || "Akun belum dapat dibuat.");
+    } finally {
+      setInviting(false);
+    }
+  }
 
-  async function approve(profile) {
+  function closeInvite() {
+    if (inviting) return;
+    setInviteOpen(false);
+    setInviteError("");
+    setInviteDraft((current) => ({ ...current, password: "", passwordConfirmation: "" }));
+  }
+
+  async function updateAccount(profile, action) {
+    const actionLabel = action === "delete" ? "dihapus" : action === "freeze" ? "dibekukan" : "diaktifkan kembali";
+    if (action === "delete" && !window.confirm(`Hapus akun ${profile.name || profile.email}? Pengguna tidak dapat masuk lagi.`)) return;
     setSavingId(profile.id);
     try {
-      await reviewAuthAccount(profile.id);
+      await manageAuthAccount({ userId: profile.id, action });
       await refresh();
-      onToast(`Persetujuan Admin tersimpan untuk ${profile.name || profile.email}; akun menunggu persetujuan Pemilik.`);
+      onToast(`Akun ${profile.name || profile.email} ${actionLabel}.`);
     } catch (error) {
-      onToast(error.message || "Persetujuan akun belum tersimpan.");
+      onToast(error.message || "Perubahan akun belum tersimpan.");
     } finally {
       setSavingId("");
     }
   }
 
-  return <RequestGroup title="Persetujuan Supabase Auth" description="Admin memberi persetujuan untuk Karyawan. Permintaan role Pemilik ditinjau oleh Pemilik lain." count={`${pending.length.toLocaleString("id-ID")} akun`}>
-    {loadError ? <p className="runtime-error" role="alert">{loadError}</p> : pending.length ? pending.map((profile) => {
-      const role = profile.requested_role === "pemilik" ? "Pemilik" : "Karyawan";
-      return <article className="admin-pending-card" key={profile.id}>
-        <span className="employee-avatar">{String(profile.name || role).trim().slice(0, 1).toUpperCase()}</span>
-        <span className="admin-pending-identity"><b>{profile.name || `${role} baru`}</b><small>{profile.email} · Minta peran {role}{role === "Karyawan" ? " · Setelah ini menunggu Pemilik" : ""}</small></span>
-        <button type="button" className="owner-primary-btn" disabled={savingId === profile.id} onClick={() => approve(profile)}>{savingId === profile.id ? "Menyimpan..." : "Setujui"}</button>
-      </article>;
-    }) : <p className="employee-empty">Tidak ada permintaan Supabase Auth yang menunggu persetujuan Admin.</p>}
-  </RequestGroup>;
+  function statusFor(profile) {
+    if (!profile.email_confirmed) return "Belum aktif";
+    if (profile.frozen) return "Dibekukan";
+    return profile.approved ? "Aktif" : "Belum aktif";
+  }
+
+  const roleFor = (profile) => ROLE_LABELS[profile.requested_role || profile.role] || "Karyawan";
+
+  return <section className="owner-panel admin-accounts-panel" aria-labelledby="supabaseAccountsTitle">
+    <header className="owner-panel-heading">
+      <div><h2 id="supabaseAccountsTitle">Manajemen akun Supabase</h2><p>Buat akun dengan sandi awal. Akun baru langsung aktif.</p></div>
+      <button type="button" className="owner-primary-btn" disabled={ownerInvitePending} onClick={() => { setInviteError(""); setInviteOpen(true); }}>Tambah akun</button>
+    </header>
+    {ownerInvitePending && <p className="admin-edit-note">Akun Pemilik lama belum aktif. Hapus akun tersebut sebelum membuat Pemilik baru.</p>}
+    {loadError ? <p className="runtime-error" role="alert">{loadError}</p> : <Tabel columns={["NAMA", "EMAIL", "PERAN", "STATUS", "AKSI"]} ariaLabel="Manajemen akun Supabase">
+      <tbody>{profiles.length ? profiles.map((profile) => {
+        const canManage = (!profile.approved && profile.requested_role === "pemilik")
+          || (profile.requested_role !== "pemilik" && profile.role !== "pemilik");
+        return <tr key={profile.id}>
+          <td><b>{profile.name || "—"}</b></td>
+          <td>{profile.email}</td>
+          <td>{roleFor(profile)}</td>
+          <td>{statusFor(profile)}</td>
+          <td><div className="admin-account-actions">
+            {canManage && <>
+              {profile.approved && <button type="button" className="admin-state-btn" disabled={savingId === profile.id} onClick={() => updateAccount(profile, profile.frozen ? "unfreeze" : "freeze")}>{profile.frozen ? "Aktifkan" : "Bekukan"}</button>}
+              <button type="button" className="admin-delete-btn" disabled={savingId === profile.id} onClick={() => updateAccount(profile, "delete")}>Hapus</button>
+            </>}
+          </div></td>
+        </tr>;
+      }) : <tr><td colSpan="5" className="history-empty">Belum ada akun Supabase.</td></tr>}</tbody>
+    </Tabel>}
+
+    {inviteOpen && <AdminModal title="Buat akun baru" description="Akun langsung aktif tanpa verifikasi email atau persetujuan tambahan." onClose={closeInvite} initialFocus>
+      <form className="admin-action-form" onSubmit={sendInvite}>
+        <label className="owner-form-field">Nama lengkap<input value={inviteDraft.name} maxLength="80" required onChange={(event) => setInviteDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+        <label className="owner-form-field">Email<input type="email" autoComplete="email" value={inviteDraft.email} required onChange={(event) => setInviteDraft((current) => ({ ...current, email: event.target.value }))} /></label>
+        <label className="owner-form-field">Peran<select value={inviteDraft.role} onChange={(event) => setInviteDraft((current) => ({ ...current, role: event.target.value }))}>{!ownerExists && <option value="pemilik">Pemilik pertama</option>}{ownerExists && <><option value="karyawan">Karyawan</option><option value="admin">Admin</option></>}</select></label>
+        <label className="owner-form-field">Sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.password} onChange={(event) => setInviteDraft((current) => ({ ...current, password: event.target.value }))} /></label>
+        <label className="owner-form-field">Ulangi sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.passwordConfirmation} onChange={(event) => setInviteDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>
+        <p className="admin-edit-note">Email tidak dikirim. Pastikan alamatnya benar, lalu sampaikan sandi awal kepada pengguna. {!ownerExists && "Buat Pemilik pertama sebelum menambahkan akun lain."}</p>
+        <p className="account-settings-error" role="alert">{inviteError}</p>
+        <footer className="owner-dialog-actions"><button className="owner-outline-btn" type="button" disabled={inviting} onClick={closeInvite}>Batal</button><button className="owner-primary-btn" type="submit" disabled={inviting}>{inviting ? "Membuat akun..." : "Buat akun"}</button></footer>
+      </form>
+    </AdminModal>}
+  </section>;
 }
 
 function AccountManagement({ session, onSessionChange, onToast }) {
@@ -477,49 +543,7 @@ function AccountManagement({ session, onSessionChange, onToast }) {
 
   return (
     <main className="content admin-page" id="akun">
-      <section className="owner-panel admin-all-requests" aria-labelledby="requestsTitle">
-        <header className="owner-panel-heading"><div><h2 id="requestsTitle">Permintaan akun</h2><p>Tinjau perubahan akun, pemulihan kata sandi, dan pendaftaran baru.</p></div></header>
-        <SupabaseAuthApprovalQueue onToast={onToast} />
-        <RequestGroup title="Permintaan akun dan sandi" description="Permintaan dari akun Karyawan dapat disetujui oleh Admin atau Pemilik; satu persetujuan langsung memverifikasi permintaan." count={`${pendingCredentialRequests.length.toLocaleString("id-ID")} permintaan`}>
-          {pendingCredentialRequests.length ? pendingCredentialRequests.map((request, index) => {
-            const email = String(request.email || "").toLowerCase();
-            const account = resolveAdminAccount(email, users);
-            const isPasswordReset = request.requestSource === "password-reset";
-            const label = isPasswordReset ? "Lupa kata sandi" : request.type === "email" ? "Perubahan email" : "Perubahan kata sandi";
-            return <article className="admin-pending-card admin-change-request" key={`${request.requestSource}-${request.id || `${email}-${request.requestedAt || index}`}`}><span className="employee-avatar">{isPasswordReset ? "?" : request.type === "email" ? "@" : "••"}</span><span className="admin-pending-identity"><b>{request.name || account?.user.name || email} · {label}</b><small>{email}{account && account.email !== email ? ` · akun kini ${account.email}` : ""} · {request.role || account?.user.role || ""} · {requestDate(request.requestedAt)}</small>{isPasswordReset ? <small>Verifikasi identitas sebelum reset sandi. Sandi tidak ditampilkan.</small> : request.type === "email" ? <small>Email baru: {request.newEmail}</small> : <small>Kata sandi baru menunggu verifikasi. Kata sandi tidak ditampilkan.</small>}{isPasswordReset && !account && <small className="account-settings-error">Akun belum ditemukan di daftar akun, jadi reset belum bisa diproses.</small>}</span>{isPasswordReset ? <><button type="button" className="owner-primary-btn" onClick={() => openPasswordReset(email)}>Reset</button><button type="button" className="admin-delete-btn" onClick={async () => {
-              const latestRequests = readRequests(PASSWORD_REQUESTS_KEY);
-              const next = latestRequests.map((item) => item.id === request.id && item.status === "pending" ? { ...item, status: "closed", resolvedAt: new Date().toISOString(), resolvedBy: session.email || "admin" } : item);
-              localStorage.setItem(PASSWORD_REQUESTS_KEY, JSON.stringify(next));
-              setPasswordRequests(next);
-              try { await window.WebKasirSync.saveShared(PASSWORD_REQUESTS_KEY, next); }
-              catch (error) { onToast(error.message || "Permintaan belum tersimpan. Coba lagi saat server kasir terhubung."); }
-            }}>Tutup</button></> : <><button type="button" className="owner-primary-btn" onClick={() => openReview("account-change", request.id)}>Setujui</button><button type="button" className="admin-delete-btn" onClick={() => rejectAccountChange(request.id)}>Tolak</button></>}</article>;
-          }) : <p className="employee-empty">Tidak ada permintaan akun atau sandi.</p>}
-        </RequestGroup>
-        <RequestGroup title="Perlu verifikasi" description="Verifikasi akun pemilik atau karyawan yang baru mendaftar." count={`${pendingAccounts.length.toLocaleString("id-ID")} akun`}>
-          {pendingAccounts.length ? pendingAccounts.map((user) => {
-            const initials = String(user.name || "A").trim().split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
-            return <article className="admin-pending-card" key={user.email}><span className="employee-avatar">{initials}</span><span className="admin-pending-identity"><b>{user.name || "Akun baru"}</b><small>{user.email}</small><button type="button" className="admin-history-trigger" onClick={() => openAccountHistory(user.email)}>Lihat riwayat</button></span><span className="admin-role-tag">{roleLabel(user.role)}</span><button type="button" className="admin-state-btn" onClick={() => openEdit(user.email)}>Edit</button><button type="button" className="owner-primary-btn" onClick={() => openReview("pending", user.email)}>Verifikasi</button><button type="button" className="admin-delete-btn" onClick={() => deleteAccount(user.email)}>Hapus</button></article>;
-          }) : <p className="employee-empty">Tidak ada akun baru yang menunggu verifikasi.</p>}
-        </RequestGroup>
-      </section>
-
-      <section className="owner-panel admin-accounts-panel" aria-labelledby="accountsTitle">
-        <header className="owner-panel-heading"><div><h2 id="accountsTitle">Daftar akun</h2><p>Akun yang disetujui, termasuk akun yang sedang dibekukan.</p></div><span>{approvedAccounts.length.toLocaleString("id-ID")} akun</span></header>
-        <Tabel columns={["NAMA", "EMAIL", "PERAN", "STATUS", "AKSI"]} ariaLabel="Daftar akun">
-          <tbody>{approvedAccounts.length ? approvedAccounts.map((user) => {
-            const email = user.email.toLowerCase();
-            const isCurrentUser = email === String(session.email || "").toLowerCase();
-            const isOnlyActiveAdmin = user.role === "admin" && activeAdmins.length <= 1;
-            const protectedAccount = isCurrentUser || (user.frozen !== true && isOnlyActiveAdmin);
-            return <tr key={email}><td><b>{user.name || "—"}</b></td><td>{email}<br /><button type="button" className="admin-history-trigger" onClick={() => openAccountHistory(email)}>Lihat riwayat</button></td><td>{roleLabel(user.role)}</td><td>{user.frozen === true ? <span className="admin-frozen-status">Dibekukan</span> : <span className="admin-active-status">Aktif</span>}</td><td><div className="admin-account-actions"><button type="button" className="admin-state-btn" onClick={() => openEdit(email)}>Edit</button>{protectedAccount ? <span className="admin-self-note">{isCurrentUser ? "Akun Anda" : "Admin terakhir"}</span> : <><button type="button" className="admin-state-btn" onClick={() => toggleFrozen(email)}>{user.frozen === true ? "Aktifkan" : "Bekukan"}</button><button type="button" className="admin-delete-btn" onClick={() => {
-              if (user.role === "admin" && user.frozen !== true && activeAdmins.length <= 1) return onToast("Admin terakhir tidak bisa dibekukan atau dihapus.");
-              deleteAccount(email);
-            }}>Hapus</button></>}</div></td></tr>;
-          }) : <tr><td colSpan="5" className="history-empty">Belum ada akun yang disetujui.</td></tr>}</tbody>
-        </Tabel>
-      </section>
-
+      <SupabaseAccountManager onToast={onToast} />
       {modal?.kind === "pending" && pendingTarget && <AdminModal title="Tinjau pendaftaran akun" description="Periksa identitas akun sebelum memberikan akses." onClose={closeModal}>
         <SummaryRows rows={[["Nama", pendingTarget.name], ["Email", modal.email], ["Role yang diminta", roleLabel(pendingTarget.role)], ...(pendingTarget.emailHistory?.find((entry) => entry.action === "Pendaftaran")?.date ? [["Waktu pendaftaran", requestDate(pendingTarget.emailHistory.find((entry) => entry.action === "Pendaftaran").date)]] : [])]} />
         <p className="admin-review-warning">Menyetujui pendaftaran akan mengaktifkan akun ini dan memberi akses sesuai role yang diminta.</p><footer className="owner-dialog-actions"><button type="button" className="owner-outline-btn" onClick={closeModal}>Batal</button><button type="button" className="owner-primary-btn" onClick={() => approvePendingAccount(modal.email)}>Verifikasi akun</button></footer>
@@ -628,7 +652,11 @@ function AdminApp() {
     setPinError("");
     if (!runtimeReady) return setPinError(runtimeError || "Layanan akun sedang disiapkan. Coba lagi sebentar.");
     const users = readUsers();
-    const account = resolveAdminAccount(session.email, users);
+    // Supabase profiles are the source of truth for signed-in accounts. They are
+    // not necessarily mirrored in the legacy local account store.
+    const account = resolveAdminAccount(session.email, users) || (session.role === "admin"
+      ? { email: String(session.email || "").toLowerCase(), user: { email: session.email, name: session.name, role: "admin" } }
+      : null);
     const isDemo = Boolean(account && !users[account.email] && window.WebKasirAuth?.demoUsers?.[account.email]);
     if (!account || account.user.role !== "admin") return setPinError("Akun Admin tidak ditemukan.");
     setPinSubmitting(true);
@@ -647,7 +675,9 @@ function AdminApp() {
   function requestPinRecovery() {
     const users = readUsers();
     const email = String(session.email || "").toLowerCase();
-    const account = resolveAdminAccount(email, users);
+    const account = resolveAdminAccount(email, users) || (session.role === "admin"
+      ? { email, user: { email, name: session.name, role: "admin" } }
+      : null);
     if (!account || account.user.role !== "admin") return setPinError("Akun Admin tidak ditemukan.");
     const requests = readRequests(ADMIN_RECOVERY_KEY);
     if (!requests.some((item) => item.email === email && item.type === "pin" && item.status === "pending")) {

@@ -4,7 +4,11 @@ const commands = [
   [process.execPath, ["api-server.js"]],
   [process.execPath, ["node_modules/vite/bin/vite.js", "--host", "0.0.0.0"]],
 ];
-const children = commands.map(([command, args]) => spawn(command, args, { stdio: "inherit" }));
+const useHttps = process.argv.includes("--https");
+const children = commands.map(([command, args]) => spawn(command, args, {
+  stdio: "inherit",
+  env: { ...process.env, WEB_KASIR_HTTPS: useHttps ? "1" : "0" },
+}));
 
 function stop() {
   for (const child of children) child.kill("SIGTERM");

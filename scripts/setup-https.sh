@@ -12,12 +12,12 @@ umask 077
 
 if [ ! -f certs/lan-ca.key ] || [ ! -f certs/lan-ca.crt ]; then
   openssl genrsa -out certs/lan-ca.key 3072
-  openssl req -x509 -new -sha256 -key certs/lan-ca.key -days 3650 \
+  MSYS_NO_PATHCONV=1 openssl req -x509 -new -sha256 -key certs/lan-ca.key -days 3650 \
     -out certs/lan-ca.crt -subj '/CN=Web Kasir Local Development CA'
 fi
 
 openssl genrsa -out certs/server.key 2048
-openssl req -new -sha256 -key certs/server.key -out certs/server.csr \
+MSYS_NO_PATHCONV=1 openssl req -new -sha256 -key certs/server.key -out certs/server.csr \
   -subj '/CN=Web Kasir LAN Server'
 cat > certs/server.ext <<EOF
 basicConstraints=CA:FALSE
