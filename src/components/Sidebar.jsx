@@ -14,13 +14,17 @@ const menus = {
     ["nav-riwayat", "Riwayat", "history"],
     ["nav-pengaturan", "Pengaturan", "settings"],
   ],
-  admin: [["nav-admin", "Manajemen akun", "people"]],
+  admin: [
+    ["nav-admin", "Manajemen akun", "people"],
+    ["nav-log-akun", "Log akun", "history"],
+    ["nav-pengaturan", "Pengaturan", "settings"],
+  ],
 };
 
 const pageTitles = {
   owner: { "nav-ringkasan": "Ringkasan Penjualan", "nav-produk": "Produk", "nav-keuangan": "Riwayat Keuangan", "nav-karyawan": "Karyawan", "nav-pengaturan": "Pengaturan Akun" },
   employee: { "nav-buat-pesanan": "Buat Pesanan", "nav-riwayat": "Riwayat Pesanan", "nav-pengaturan": "Pengaturan Akun" },
-  admin: { "nav-admin": "Manajemen Akun" },
+  admin: { "nav-admin": "Manajemen Akun", "nav-log-akun": "Log Akun", "nav-pengaturan": "Pengaturan Akun" },
 };
 
 function Icon({ name }) {
@@ -45,6 +49,7 @@ const pageKeys = {
   "nav-buat-pesanan": "order",
   "nav-riwayat": "history",
   "nav-admin": "admin",
+  "nav-log-akun": "logs",
 };
 
 export default function Sidebar({ role = "employee", activePage, onNavigate, onHide, onLogout, onBackdropClick }) {
@@ -56,6 +61,7 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
       return Array.isArray(requests) && requests.some((request) => request.status === "pending");
     } catch { return false; }
   });
+  const [pendingCredentialCount, setPendingCredentialCount] = useState(0);
   const [displayName, setDisplayName] = useState(() => {
     try { return JSON.parse(localStorage.getItem("webkasir_session") || "{}").name || "Razan"; }
     catch { return "Razan"; }
@@ -91,6 +97,13 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
       window.removeEventListener("focus", refreshRecoveryBadge);
     };
   }, []);
+  useEffect(() => {
+    const onCredentialRequests = (event) => {
+      setPendingCredentialCount(Number(event.detail?.pendingCount) || 0);
+    };
+    window.addEventListener("webkasir:credential-requests", onCredentialRequests);
+    return () => window.removeEventListener("webkasir:credential-requests", onCredentialRequests);
+  }, []);
   const initials = displayName.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "RA";
 
   return (
@@ -103,9 +116,10 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
             const pageKey = pageKeys[testId];
             const isActive = activePage ? activePage === pageKey : index === 0;
             return (
-            <a key={testId} href={normalizedRole === "admin" ? "#akun" : "#"} className={isActive ? "active" : undefined} aria-current={isActive ? "page" : undefined} data-react-managed="true" data-testid={testId} data-page-title={pageTitles[normalizedRole][testId]} onClick={(event) => { event.preventDefault(); onNavigate?.(pageKey); }}>
+            <a key={testId} href={normalizedRole === "admin" && testId === "nav-admin" ? "#akun" : "#"} className={isActive ? "active" : undefined} aria-current={isActive ? "page" : undefined} data-react-managed="true" data-testid={testId} data-page-title={pageTitles[normalizedRole][testId]} onClick={(event) => { event.preventDefault(); onNavigate?.(pageKey); }}>
               <Icon name={icon} />{label}
               {normalizedRole === "owner" && testId === "nav-karyawan" && <span className="nav-notification-badge" id="adminRecoveryBadge" hidden={!hasAdminRecovery} aria-label={hasAdminRecovery ? "Ada permintaan akun Admin" : undefined}>!</span>}
+              {normalizedRole === "admin" && testId === "nav-admin" && <span className="nav-notification-badge" hidden={!pendingCredentialCount} aria-label={pendingCredentialCount ? `${pendingCredentialCount} permintaan verifikasi akun` : undefined}>{pendingCredentialCount}</span>}
             </a>
           );})}
         </nav>

@@ -1,28 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import DashboardLayout from "../../layouts/DashboardLayout.jsx";
+import Button from "../../components/shared/Button.jsx";
+import CloseButton from "../../components/shared/ButtonClose.jsx";
+import DeleteButton from "../../components/shared/ButtonDelete.jsx";
+import SaveButton from "../../components/shared/ButtonSave.jsx";
 import { AdminPinGate } from "../../components/shared/WindowPopup.jsx";
 import Tabel from "../../components/shared/Tabel.jsx";
-import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
-import { createAuthAccount, getCurrentAuthProfile, listAuthProfiles, manageAuthAccount } from "../../services/supabaseAuth.js";
+import { loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { createAuthAccount, getCurrentAuthProfile, listAccountLogs, listAuthProfiles, listCredentialChangeRequests, manageAuthAccount, reviewCredentialChangeRequest, updateAdminPin, updateAuthAccount, verifyAdminPin } from "../../services/supabaseAuth.js";
 
-const USERS_KEY = "webkasir_users";
-const PASSWORD_REQUESTS_KEY = "webkasir_password_requests";
-const ACCOUNT_REQUESTS_KEY = "webkasir_account_change_requests";
 const ADMIN_RECOVERY_KEY = "webkasir_admin_recovery_requests";
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ROLE_LABELS = { pemilik: "Pemilik", karyawan: "Karyawan", admin: "Admin" };
-const ROLE_ORDER = { pemilik: 0, karyawan: 1, admin: 2 };
 
 function readSession() {
   try { return JSON.parse(localStorage.getItem("webkasir_session") || "{}"); }
   catch { return {}; }
-}
-
-function readUsers() {
-  try {
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || "{}");
-    return users && typeof users === "object" ? users : {};
-  } catch { return {}; }
 }
 
 function readRequests(key) {
@@ -30,48 +22,6 @@ function readRequests(key) {
     const requests = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(requests) ? requests : [];
   } catch { return []; }
-}
-
-function requestDate(value) {
-  return value ? new Date(value).toLocaleString("id-ID") : "Waktu tidak tersedia";
-}
-
-function getAdminAccounts(users) {
-  const accounts = { ...(window.WebKasirAuth?.demoUsers || {}), ...users };
-  return Object.entries(accounts)
-    .filter(([, user]) => !user.deleted)
-    .map(([email, user]) => ({ ...user, email, approved: user.approved !== false }));
-}
-
-function resolveAdminAccount(email, users) {
-  const normalizedEmail = String(email || "").toLowerCase();
-  const exact = users[normalizedEmail];
-  if (exact && !exact.deleted) return { email: normalizedEmail, user: exact };
-  const historical = Object.entries(users).find(([key, user]) => !user.deleted && (
-    key.toLowerCase() === normalizedEmail ||
-    (Array.isArray(user.emailHistory) && user.emailHistory.some((entry) => String(entry.email || "").toLowerCase() === normalizedEmail))
-  ));
-  if (historical) return { email: historical[0], user: historical[1] };
-  if (!exact && window.WebKasirAuth?.demoUsers?.[normalizedEmail]) return { email: normalizedEmail, user: window.WebKasirAuth.demoUsers[normalizedEmail] };
-  return null;
-}
-
-function AccountHistory({ user, currentEmail }) {
-  const emails = Array.isArray(user.emailHistory) && user.emailHistory.length
-    ? user.emailHistory
-    : [{ email: currentEmail, action: "Email saat ini", date: "" }];
-  const names = Array.isArray(user.nameHistory) ? [...user.nameHistory].reverse() : [];
-  const passwords = Array.isArray(user.passwordHistory) ? [...user.passwordHistory].reverse() : [];
-  const pins = Array.isArray(user.adminPinHistory) ? [...user.adminPinHistory].reverse() : [];
-  return (
-    <div className="admin-account-history">
-      <b>Email yang pernah digunakan</b>
-      <ul>{emails.map((entry, index) => <li key={`${entry.email}-${entry.date || index}`}><b>{entry.email}</b><small>{entry.action || "Email"}{entry.date ? ` · ${requestDate(entry.date)}` : ""}</small></li>)}</ul>
-      <details><summary>Riwayat perubahan nama</summary><div><ul>{names.length ? names.map((entry, index) => <li key={`${entry.date || index}-${entry.newName}`}><b>{entry.oldName || "—"} → {entry.newName || "—"}</b><small>{entry.action || "Nama diubah"}{entry.date ? ` · ${requestDate(entry.date)}` : ""}</small></li>) : <li><small>Belum ada riwayat perubahan nama.</small></li>}</ul></div></details>
-      <details><summary>Riwayat kata sandi</summary><div><p className="admin-history-note">Kata sandi asli tidak disimpan atau ditampilkan; hanya perubahan yang dicatat.</p><ul>{passwords.length ? passwords.map((entry, index) => <li key={`${entry.date || index}-${entry.action}`}><b>{entry.action || "Perubahan kata sandi"}</b><small>{requestDate(entry.date)}</small></li>) : <li><small>Belum ada riwayat perubahan.</small></li>}</ul></div></details>
-      {user.role === "admin" && <details><summary>Riwayat PIN Admin</summary><div><p className="admin-history-note">PIN tidak ditampilkan; hanya perubahan yang dicatat.</p><ul>{pins.length ? pins.map((entry, index) => <li key={`${entry.date || index}-${entry.action}`}><b>{entry.action || "Perubahan PIN Admin"}</b><small>{requestDate(entry.date)}</small></li>) : <li><small>Belum ada riwayat perubahan PIN.</small></li>}</ul></div></details>}
-    </div>
-  );
 }
 
 function AdminModal({ title, description, onClose, children, initialFocus = false, className = "" }) {
@@ -101,39 +51,97 @@ function AdminModal({ title, description, onClose, children, initialFocus = fals
   );
 }
 
-function SummaryRows({ rows }) {
-  return <div className="admin-review-summary">{rows.map(([label, value]) => <div key={label}><small>{label}</small><b>{value || "—"}</b></div>)}</div>;
+function requestTimeLabel(value) {
+  return value ? new Date(value).toLocaleString("id-ID") : "Baru saja";
 }
 
-function SupabaseAccountManager({ onToast }) {
+function SupabaseAccountManager({ currentUserId = "", onToast }) {
   const [profiles, setProfiles] = useState([]);
+  const [changeRequests, setChangeRequests] = useState([]);
   const [loadError, setLoadError] = useState("");
-  const [savingId, setSavingId] = useState("");
+  const [requestLoadError, setRequestLoadError] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState(null);
+  const [editDraft, setEditDraft] = useState({ name: "", email: "", password: "", passwordConfirmation: "" });
+  const [editError, setEditError] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState(null);
+  const [reviewError, setReviewError] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteDraft, setInviteDraft] = useState({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
   const [inviteError, setInviteError] = useState("");
   const [inviting, setInviting] = useState(false);
 
+  async function refreshRequests() {
+    try {
+      const nextRequests = await listCredentialChangeRequests();
+      const list = Array.isArray(nextRequests) ? nextRequests : [];
+      setChangeRequests(list);
+      setRequestLoadError("");
+      window.dispatchEvent(new CustomEvent("webkasir:credential-requests", { detail: { pendingCount: list.length } }));
+    } catch (error) {
+      setRequestLoadError(error.message || "Daftar permintaan verifikasi belum dapat dimuat.");
+    }
+  }
+
   async function refresh() {
     try {
-      const nextProfiles = await listAuthProfiles();
+      const [nextProfiles] = await Promise.all([listAuthProfiles(), refreshRequests()]);
       setProfiles(nextProfiles);
-      const ownerExists = nextProfiles.some((profile) => profile.requested_role === "pemilik" || profile.role === "pemilik");
-      setInviteDraft((current) => ({ ...current, role: ownerExists ? (current.role === "pemilik" ? "karyawan" : current.role) : "pemilik" }));
+      const ownerExists = nextProfiles.some((profile) => profile.role === "pemilik" && profile.approved && profile.email_confirmed && !profile.frozen);
+      setInviteDraft((current) => (!ownerExists && current.role !== "pemilik" ? { ...current, role: "pemilik" } : current));
       setLoadError("");
     } catch (error) {
       setLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
     }
   }
 
-  const ownerExists = profiles.some((profile) => profile.requested_role === "pemilik" || profile.role === "pemilik");
-  const ownerInvitePending = profiles.some((profile) => profile.requested_role === "pemilik" && !profile.email_confirmed);
+  const ownerExists = profiles.some((profile) => profile.role === "pemilik" && profile.approved && profile.email_confirmed && !profile.frozen);
 
   useEffect(() => {
     void refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const onFocus = () => { void refresh(); };
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden") void refreshRequests();
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refreshRequests();
+    }, 5000);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
+
+  function closeReviewModal() {
+    if (reviewing) return;
+    setSelectedRequest(null);
+    setReviewError("");
+  }
+
+  async function reviewRequest(item, decision) {
+    setReviewError("");
+    setReviewing(true);
+    try {
+      await reviewCredentialChangeRequest({ requestId: item.id, decision });
+      await refresh();
+      setSelectedRequest(null);
+      if (decision === "approve") {
+        onToast(item.type === "email"
+          ? `Email ${item.name} sah diganti menjadi ${item.newEmail}.`
+          : `Kata sandi ${item.name} sah diperbarui.`);
+      } else {
+        onToast(`Permintaan ganti ${item.type === "email" ? "email" : "kata sandi"} ${item.name} dihapus.`);
+      }
+    } catch (error) {
+      setReviewError(error.message || "Verifikasi permintaan belum tersimpan.");
+    } finally {
+      setReviewing(false);
+    }
+  }
 
   async function sendInvite(event) {
     event.preventDefault();
@@ -161,441 +169,463 @@ function SupabaseAccountManager({ onToast }) {
     setInviteDraft((current) => ({ ...current, password: "", passwordConfirmation: "" }));
   }
 
-  async function updateAccount(profile, action) {
-    const actionLabel = action === "delete" ? "dihapus" : action === "freeze" ? "dibekukan" : "diaktifkan kembali";
-    if (action === "delete" && !window.confirm(`Hapus akun ${profile.name || profile.email}? Pengguna tidak dapat masuk lagi.`)) return;
-    setSavingId(profile.id);
+  function openAccountModal(profile) {
+    setEditError("");
+    setEditDraft({
+      name: profile.name || "",
+      email: profile.email || "",
+      password: "",
+      passwordConfirmation: "",
+    });
+    setSelectedProfile(profile);
+  }
+
+  function closeAccountModal() {
+    if (accountBusy) return;
+    setSelectedProfile(null);
+    setEditError("");
+  }
+
+  async function saveAccountEdit(event) {
+    event.preventDefault();
+    if (!selectedProfile) return;
+    setEditError("");
+    const nextName = editDraft.name.trim();
+    const nextEmail = editDraft.email.trim().toLowerCase();
+    if (!nextName) return setEditError("Nama lengkap wajib diisi.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return setEditError("Masukkan alamat email yang valid.");
+    if (editDraft.password && editDraft.password.length < 8) return setEditError("Kata sandi baru minimal 8 karakter.");
+    if (editDraft.password !== editDraft.passwordConfirmation) return setEditError("Konfirmasi kata sandi baru belum sama.");
+
+    setAccountBusy(true);
     try {
-      await manageAuthAccount({ userId: profile.id, action });
+      await updateAuthAccount({
+        userId: selectedProfile.id,
+        name: nextName,
+        email: nextEmail,
+        password: editDraft.password,
+      });
+      if (selectedProfile.id === currentUserId) {
+        const nextSession = { ...readSession(), name: nextName, email: nextEmail };
+        localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
+        window.dispatchEvent(new CustomEvent("accountnamechange", { detail: { name: nextName } }));
+      }
       await refresh();
-      onToast(`Akun ${profile.name || profile.email} ${actionLabel}.`);
+      setSelectedProfile(null);
+      onToast(`Data akun ${nextName} berhasil diperbarui.`);
     } catch (error) {
-      onToast(error.message || "Perubahan akun belum tersimpan.");
+      setEditError(error.message || "Perubahan akun belum tersimpan.");
     } finally {
-      setSavingId("");
+      setAccountBusy(false);
     }
   }
 
-  function statusFor(profile) {
-    if (!profile.email_confirmed) return "Belum aktif";
-    if (profile.frozen) return "Dibekukan";
-    return profile.approved ? "Aktif" : "Belum aktif";
+  async function updateAccount(profile, action) {
+    const actionLabel = action === "delete" ? "dihapus" : action === "freeze" ? "dibekukan" : "diaktifkan kembali";
+    if (action === "delete" && !window.confirm(`Hapus akun ${profile.name || profile.email}? Pengguna tidak dapat masuk lagi.`)) return;
+    setEditError("");
+    setAccountBusy(true);
+    try {
+      await manageAuthAccount({ userId: profile.id, action });
+      await refresh();
+      setSelectedProfile(null);
+      onToast(`Akun ${profile.name || profile.email} ${actionLabel}.`);
+    } catch (error) {
+      setEditError(error.message || "Perubahan akun belum tersimpan.");
+    } finally {
+      setAccountBusy(false);
+    }
   }
 
   const roleFor = (profile) => ROLE_LABELS[profile.requested_role || profile.role] || "Karyawan";
 
-  return <section className="owner-panel admin-accounts-panel" aria-labelledby="supabaseAccountsTitle">
-    <header className="owner-panel-heading">
-      <div><h2 id="supabaseAccountsTitle">Manajemen akun Supabase</h2><p>Buat akun dengan sandi awal. Akun baru langsung aktif.</p></div>
-      <button type="button" className="owner-primary-btn" disabled={ownerInvitePending} onClick={() => { setInviteError(""); setInviteOpen(true); }}>Tambah akun</button>
-    </header>
-    {ownerInvitePending && <p className="admin-edit-note">Akun Pemilik lama belum aktif. Hapus akun tersebut sebelum membuat Pemilik baru.</p>}
-    {loadError ? <p className="runtime-error" role="alert">{loadError}</p> : <Tabel columns={["NAMA", "EMAIL", "PERAN", "STATUS", "AKSI"]} ariaLabel="Manajemen akun Supabase">
-      <tbody>{profiles.length ? profiles.map((profile) => {
-        const canManage = (!profile.approved && profile.requested_role === "pemilik")
-          || (profile.requested_role !== "pemilik" && profile.role !== "pemilik");
-        return <tr key={profile.id}>
-          <td><b>{profile.name || "—"}</b></td>
-          <td>{profile.email}</td>
-          <td>{roleFor(profile)}</td>
-          <td>{statusFor(profile)}</td>
-          <td><div className="admin-account-actions">
-            {canManage && <>
-              {profile.approved && <button type="button" className="admin-state-btn" disabled={savingId === profile.id} onClick={() => updateAccount(profile, profile.frozen ? "unfreeze" : "freeze")}>{profile.frozen ? "Aktifkan" : "Bekukan"}</button>}
-              <button type="button" className="admin-delete-btn" disabled={savingId === profile.id} onClick={() => updateAccount(profile, "delete")}>Hapus</button>
-            </>}
-          </div></td>
-        </tr>;
-      }) : <tr><td colSpan="5" className="history-empty">Belum ada akun Supabase.</td></tr>}</tbody>
-    </Tabel>}
+  return <>
+    <section className="owner-panel admin-pending-panel" aria-labelledby="credentialRequestsTitle">
+      <header className="owner-panel-heading">
+        <div>
+          <h2 id="credentialRequestsTitle">Permintaan Verifikasi</h2>
+          <p>Klik baris permintaan untuk melakukan verifikasi</p>
+        </div>
+        <span>{changeRequests.length} menunggu verifikasi</span>
+      </header>
+      {requestLoadError ? <p className="runtime-error" role="alert">{requestLoadError}</p> : <Tabel columns={["PEMOHON", "PERAN", "PERMINTAAN", "DETAIL", "WAKTU"]} ariaLabel="Permintaan Verifikasi">
+        <tbody>{changeRequests.length ? changeRequests.map((item) => {
+          const roleLabel = ROLE_LABELS[item.role] || "Karyawan";
+          const detail = item.type === "email"
+            ? `${item.email} -> ${item.newEmail}`
+            : "Kata sandi baru menunggu verifikasi";
+          const openDetail = () => {
+            setReviewError("");
+            setSelectedRequest(item);
+          };
+          return <tr
+            key={item.id}
+            className="admin-request-row"
+            tabIndex={0}
+            aria-label={`Lihat detail permintaan ${item.name}`}
+            onClick={openDetail}
+            onKeyDown={(event) => {
+              if (["Enter", " "].includes(event.key)) {
+                event.preventDefault();
+                openDetail();
+              }
+            }}
+          >
+            <td><b>{item.name}</b><small className="employee-email">{item.email}</small></td>
+            <td>{roleLabel}</td>
+            <td>{item.type === "email" ? "Ganti email" : "Ganti kata sandi"}</td>
+            <td>{detail}</td>
+            <td>{requestTimeLabel(item.requestedAt)}</td>
+          </tr>;
+        }) : <tr><td colSpan="5" className="history-empty">Belum ada permintaan verifikasi.</td></tr>}</tbody>
+      </Tabel>}
 
-    {inviteOpen && <AdminModal title="Buat akun baru" description="Akun langsung aktif tanpa verifikasi email atau persetujuan tambahan." onClose={closeInvite} initialFocus>
-      <form className="admin-action-form" onSubmit={sendInvite}>
-        <label className="owner-form-field">Nama lengkap<input value={inviteDraft.name} maxLength="80" required onChange={(event) => setInviteDraft((current) => ({ ...current, name: event.target.value }))} /></label>
-        <label className="owner-form-field">Email<input type="email" autoComplete="email" value={inviteDraft.email} required onChange={(event) => setInviteDraft((current) => ({ ...current, email: event.target.value }))} /></label>
-        <label className="owner-form-field">Peran<select value={inviteDraft.role} onChange={(event) => setInviteDraft((current) => ({ ...current, role: event.target.value }))}>{!ownerExists && <option value="pemilik">Pemilik pertama</option>}{ownerExists && <><option value="karyawan">Karyawan</option><option value="admin">Admin</option></>}</select></label>
-        <label className="owner-form-field">Sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.password} onChange={(event) => setInviteDraft((current) => ({ ...current, password: event.target.value }))} /></label>
-        <label className="owner-form-field">Ulangi sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.passwordConfirmation} onChange={(event) => setInviteDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>
-        <p className="admin-edit-note">Email tidak dikirim. Pastikan alamatnya benar, lalu sampaikan sandi awal kepada pengguna. {!ownerExists && "Buat Pemilik pertama sebelum menambahkan akun lain."}</p>
-        <p className="account-settings-error" role="alert">{inviteError}</p>
-        <footer className="owner-dialog-actions"><button className="owner-outline-btn" type="button" disabled={inviting} onClick={closeInvite}>Batal</button><button className="owner-primary-btn" type="submit" disabled={inviting}>{inviting ? "Membuat akun..." : "Buat akun"}</button></footer>
-      </form>
-    </AdminModal>}
-  </section>;
+      {selectedRequest && <AdminModal title="Detail Permintaan Verifikasi" description="Periksa detail pengajuan sebelum memverifikasi atau menghapus permintaan." onClose={closeReviewModal}>
+        <div className="admin-review-summary">
+          <div><small>Pemohon</small><b>{selectedRequest.name}</b></div>
+          <div><small>Peran</small><b>{ROLE_LABELS[selectedRequest.role] || "Karyawan"}</b></div>
+          <div><small>Email akun</small><b>{selectedRequest.email}</b></div>
+          <div><small>Permintaan</small><b>{selectedRequest.type === "email" ? "Ganti email" : "Ganti kata sandi"}</b></div>
+          {selectedRequest.type === "email"
+            ? <div><small>Email baru</small><b>{selectedRequest.newEmail}</b></div>
+            : <div><small>Kata sandi baru</small><b>Siap diterapkan setelah diverifikasi</b></div>}
+          <div><small>Waktu pengajuan</small><b>{requestTimeLabel(selectedRequest.requestedAt)}</b></div>
+        </div>
+        <p className="account-settings-error" role="alert">{reviewError}</p>
+        <footer className="owner-dialog-actions admin-verify-modal-actions">
+          <DeleteButton type="button" disabled={reviewing} onClick={() => reviewRequest(selectedRequest, "reject")}>
+            {reviewing ? "Memproses..." : "Hapus"}
+          </DeleteButton>
+          <CloseButton disabled={reviewing} onClick={closeReviewModal}>
+            Batal
+          </CloseButton>
+          <Button variant="primary" type="button" className="owner-primary-btn" disabled={reviewing} onClick={() => reviewRequest(selectedRequest, "approve")}>
+            {reviewing ? "Memproses..." : "Verifikasi"}
+          </Button>
+        </footer>
+      </AdminModal>}
+    </section>
+
+    <section className="owner-panel admin-accounts-panel" aria-labelledby="supabaseAccountsTitle">
+      <header className="owner-panel-heading">
+        <div><h2 id="supabaseAccountsTitle">Manajemen akun</h2><p>Klik baris akun untuk mengubah akun</p></div>
+        <Button variant="primary" type="button" className="owner-primary-btn" onClick={() => { setInviteError(""); setInviteOpen(true); }}>Tambah akun</Button>
+      </header>
+      {loadError ? <p className="runtime-error" role="alert">{loadError}</p> : <Tabel columns={["NAMA", "EMAIL", "PERAN", "STATUS"]} ariaLabel="Manajemen akun Supabase">
+        <tbody>{profiles.length ? profiles.map((profile) => {
+          const isCurrentUser = profile.id === currentUserId;
+          return <tr
+            key={profile.id}
+            className="admin-request-row"
+            tabIndex={0}
+            aria-label={`Lihat dan edit akun ${profile.name || profile.email}`}
+            onClick={() => openAccountModal(profile)}
+            onKeyDown={(event) => {
+              if (["Enter", " "].includes(event.key)) {
+                event.preventDefault();
+                openAccountModal(profile);
+              }
+            }}
+          >
+            <td><b>{profile.name || "-"}</b>{isCurrentUser && <small className="employee-email">Akun aktif saat ini</small>}</td>
+            <td>{profile.email}</td>
+            <td>{roleFor(profile)}</td>
+            <td>{statusFor(profile)}</td>
+          </tr>;
+        }) : <tr><td colSpan="4" className="history-empty">Belum ada akun Supabase.</td></tr>}</tbody>
+      </Tabel>}
+
+      {selectedProfile && <AdminModal title="Edit akun" description={`${roleFor(selectedProfile)} · ${statusFor(selectedProfile)}`} onClose={closeAccountModal} initialFocus>
+        <form className="admin-action-form" onSubmit={saveAccountEdit}>
+          <label className="owner-form-field">Nama lengkap<input value={editDraft.name} maxLength="80" required onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+          <label className="owner-form-field">Email<input type="email" autoComplete="email" value={editDraft.email} required onChange={(event) => setEditDraft((current) => ({ ...current, email: event.target.value }))} /></label>
+          <label className="owner-form-field">Kata sandi baru<input type="password" autoComplete="new-password" minLength="8" maxLength="128" placeholder="Kosongkan jika tidak ingin mengubah" value={editDraft.password} onChange={(event) => setEditDraft((current) => ({ ...current, password: event.target.value, ...(event.target.value ? {} : { passwordConfirmation: "" }) }))} /></label>
+          {editDraft.password && <label className="owner-form-field">Ulangi kata sandi baru<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={editDraft.passwordConfirmation} onChange={(event) => setEditDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>}
+          <p className="account-settings-error" role="alert">{editError}</p>
+          <footer className="owner-dialog-actions admin-account-modal-actions">
+            {selectedProfile.id !== currentUserId && <div className="admin-modal-danger-group">
+              <DeleteButton type="button" disabled={accountBusy} onClick={() => updateAccount(selectedProfile, "delete")}>Hapus</DeleteButton>
+              {selectedProfile.approved && <Button type="button" className="admin-state-btn" disabled={accountBusy} onClick={() => updateAccount(selectedProfile, selectedProfile.frozen ? "unfreeze" : "freeze")}>{selectedProfile.frozen ? "Aktifkan" : "Bekukan"}</Button>}
+            </div>}
+            <div className="admin-modal-primary-group">
+              <CloseButton disabled={accountBusy} onClick={closeAccountModal}>Batal</CloseButton>
+              <SaveButton disabled={accountBusy}>{accountBusy ? "Menyimpan..." : "Simpan"}</SaveButton>
+            </div>
+          </footer>
+        </form>
+      </AdminModal>}
+
+      {inviteOpen && <AdminModal title="Buat akun baru" description="Akun langsung aktif tanpa verifikasi email atau persetujuan tambahan." onClose={closeInvite} initialFocus>
+        <form className="admin-action-form" onSubmit={sendInvite}>
+          <label className="owner-form-field">Nama lengkap<input value={inviteDraft.name} maxLength="80" required onChange={(event) => setInviteDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+          <label className="owner-form-field">Email<input type="email" autoComplete="email" value={inviteDraft.email} required onChange={(event) => setInviteDraft((current) => ({ ...current, email: event.target.value }))} /></label>
+          <label className="owner-form-field">Peran<select value={inviteDraft.role} onChange={(event) => setInviteDraft((current) => ({ ...current, role: event.target.value }))}>{!ownerExists ? <option value="pemilik">Pemilik</option> : <><option value="karyawan">Karyawan</option><option value="pemilik">Pemilik</option><option value="admin">Admin</option></>}</select></label>
+          <label className="owner-form-field">Sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.password} onChange={(event) => setInviteDraft((current) => ({ ...current, password: event.target.value }))} /></label>
+          <label className="owner-form-field">Ulangi sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.passwordConfirmation} onChange={(event) => setInviteDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>
+          <p className="admin-edit-note">Email tidak dikirim. Pastikan alamatnya benar, lalu sampaikan sandi awal kepada pengguna. {!ownerExists && "Buat akun Pemilik sebelum menambahkan akun lain."}</p>
+          <p className="account-settings-error" role="alert">{inviteError}</p>
+          <footer className="owner-dialog-actions"><CloseButton disabled={inviting} onClick={closeInvite}>Batal</CloseButton><SaveButton disabled={inviting}>{inviting ? "Membuat akun..." : "Buat akun"}</SaveButton></footer>
+        </form>
+      </AdminModal>}
+    </section>
+  </>;
 }
 
-function AccountManagement({ session, onSessionChange, onToast }) {
-  const [users, setUsers] = useState(readUsers);
-  const [passwordRequests, setPasswordRequests] = useState(() => readRequests(PASSWORD_REQUESTS_KEY));
-  const [accountRequests, setAccountRequests] = useState(() => readRequests(ACCOUNT_REQUESTS_KEY));
-  const [modal, setModal] = useState(null);
-  const [editDraft, setEditDraft] = useState(null);
-  const [temporaryPassword, setTemporaryPassword] = useState("");
-  const [passwordConfirmation, setPasswordConfirmation] = useState("");
-  const [formError, setFormError] = useState("");
-  const [saving, setSaving] = useState(false);
+function statusFor(profile) {
+  const emailConfirmed = profile.email_confirmed ?? profile.emailConfirmed;
+  if (!emailConfirmed) return "Belum aktif";
+  if (profile.frozen) return "Dibekukan";
+  return profile.approved ? "Aktif" : "Belum aktif";
+}
+
+function AdminAccountLogs() {
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [fieldFilter, setFieldFilter] = useState("semua");
+  const [search, setSearch] = useState("");
+
+  async function refreshLogs() {
+    try {
+      const data = await listAccountLogs();
+      setLogs(Array.isArray(data?.logs) ? data.logs : []);
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error.message || "Log akun belum dapat dimuat.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    const refresh = (event) => {
-      if (event?.type === "storage" && ![USERS_KEY, PASSWORD_REQUESTS_KEY, ACCOUNT_REQUESTS_KEY].includes(event.key)) return;
-      setUsers(readUsers());
-      setPasswordRequests(readRequests(PASSWORD_REQUESTS_KEY));
-      setAccountRequests(readRequests(ACCOUNT_REQUESTS_KEY));
+    void refreshLogs();
+    const onFocus = () => { void refreshLogs(); };
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden") void refreshLogs();
     };
-    window.addEventListener("storage", refresh);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
-  const accounts = useMemo(() => getAdminAccounts(users).sort((a, b) => (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9) || String(a.name || "").localeCompare(String(b.name || ""), "id")), [users]);
-  const pendingAccounts = accounts.filter((user) => !user.approved && user.role !== "admin");
-  const approvedAccounts = accounts.filter((user) => user.approved);
-  const activeAccounts = approvedAccounts.filter((user) => user.frozen !== true);
-  const pendingPasswordRequests = passwordRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
-  const pendingAccountRequests = accountRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
-  const pendingCredentialRequests = [
-    ...pendingAccountRequests.map((request) => ({ ...request, requestSource: "account-change" })),
-    ...pendingPasswordRequests.map((request) => ({ ...request, requestSource: "password-reset" })),
-  ].sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
-  const activeAdmins = activeAccounts.filter((user) => user.role === "admin");
-  const pendingTarget = modal?.kind === "pending" ? users[modal.email] : null;
-  const accountHistoryTarget = modal?.kind === "account-history" ? resolveAdminAccount(modal.email, users) : null;
-  const accountChangeTarget = modal?.kind === "account-change" ? pendingAccountRequests.find((request) => request.id === modal.requestId) : null;
-  const passwordResetTarget = modal?.kind === "password-reset" ? pendingPasswordRequests.find((request) => String(request.email).toLowerCase() === modal.email) : null;
+  const query = search.trim().toLocaleLowerCase("id-ID");
+  const filteredLogs = logs.filter((entry) => (fieldFilter === "semua" || entry.field === fieldFilter)
+    && (!query
+      || String(entry.name || "").toLocaleLowerCase("id-ID").includes(query)
+      || String(entry.email || "").toLocaleLowerCase("id-ID").includes(query)
+      || String(entry.detail || "").toLocaleLowerCase("id-ID").includes(query)
+      || String(entry.oldValue || "").toLocaleLowerCase("id-ID").includes(query)
+      || String(entry.newValue || "").toLocaleLowerCase("id-ID").includes(query)));
 
-  function closeModal(force = false) {
-    if (saving && !force) return;
-    setModal(null);
-    setEditDraft(null);
-    setTemporaryPassword("");
-    setPasswordConfirmation("");
-    setFormError("");
-  }
-
-  function saveUsers(nextUsers) {
-    localStorage.setItem(USERS_KEY, JSON.stringify(nextUsers));
-    setUsers(nextUsers);
-  }
-
-  function saveAccountRequests(next) {
-    localStorage.setItem(ACCOUNT_REQUESTS_KEY, JSON.stringify(next));
-    setAccountRequests(next);
-  }
-
-  function openEdit(email) {
-    const account = accounts.find((item) => item.email.toLowerCase() === String(email).toLowerCase());
-    if (!account) return;
-    setFormError("");
-    setEditDraft({ email: account.email, name: account.name || "", newEmail: account.email, role: account.role, password: "", pin: "", pinConfirmation: "" });
-    setModal({ kind: "edit" });
-  }
-
-  function openReview(kind, value) {
-    setFormError("");
-    setModal(kind === "pending" ? { kind, email: String(value).toLowerCase() } : { kind, requestId: value });
-  }
-
-  function openAccountHistory(email) {
-    setModal({ kind: "account-history", email: String(email || "").toLowerCase() });
-  }
-
-  function openPasswordReset(email) {
-    const normalizedEmail = String(email || "").toLowerCase();
-    setUsers(readUsers());
-    setPasswordRequests(readRequests(PASSWORD_REQUESTS_KEY));
-    setTemporaryPassword("");
-    setPasswordConfirmation("");
-    setFormError("");
-    setModal({ kind: "password-reset", email: normalizedEmail });
-  }
-
-  function deleteAccount(email) {
-    const normalized = String(email).toLowerCase();
-    const user = users[normalized] || window.WebKasirAuth?.demoUsers?.[normalized];
-    if (!user || !window.confirm(`Hapus akun ${user.name || normalized}? Akun ini tidak bisa masuk lagi.`)) return;
-    const nextUsers = { ...users };
-    if (window.WebKasirAuth?.demoUsers?.[normalized]) nextUsers[normalized] = { ...window.WebKasirAuth.demoUsers[normalized], deleted: true };
-    else delete nextUsers[normalized];
-    saveUsers(nextUsers);
-    onToast(`Akun ${user.name || normalized} dihapus.`);
-  }
-
-  function approvePendingAccount(email) {
-    const normalized = String(email).toLowerCase();
-    const user = users[normalized];
-    if (!user || user.approved !== false || !["pemilik", "karyawan"].includes(user.role)) return;
-    saveUsers({ ...users, [normalized]: { ...user, approved: true } });
-    closeModal();
-    onToast(`Akun ${user.name || email} sudah diverifikasi.`);
-  }
-
-  async function requestAdminRecovery(type) {
-    const email = String(session.email || "").toLowerCase();
-    const account = resolveAdminAccount(email, users);
-    if (!account || account.user.role !== "admin") return setFormError("Akun Admin tidak ditemukan.");
-    const requests = readRequests(ADMIN_RECOVERY_KEY);
-    if (!requests.some((item) => item.email === email && item.type === type && item.status === "pending")) {
-      requests.push({ id: `ADMIN-REC-${Date.now()}`, type, email, name: account.user.name || "Admin", role: "admin", requestedAt: new Date().toISOString(), status: "pending" });
-      try {
-        await window.WebKasirSync.saveShared(ADMIN_RECOVERY_KEY, requests);
-      } catch (error) {
-        setFormError(error.message || "Permintaan belum tersimpan. Coba lagi saat server kasir terhubung.");
-        return;
-      }
-    }
-    setFormError("Permintaan lupa PIN dikirim ke Pemilik untuk verifikasi.");
-  }
-
-  async function toggleFrozen(email) {
-    const normalized = String(email).toLowerCase();
-    const user = users[normalized] || window.WebKasirAuth?.demoUsers?.[normalized];
-    if (!user || user.deleted || normalized === String(session.email || "").toLowerCase()) return;
-    if (user.role === "admin" && user.frozen !== true && activeAdmins.length <= 1) return onToast("Admin terakhir tidak bisa dibekukan atau dihapus.");
-    const frozen = user.frozen !== true;
-    const updated = { ...user, approved: true, frozen };
-    try {
-      if (!updated.passwordHash && updated.defaultPassword) {
-        Object.assign(updated, await window.WebKasirAuth.createPasswordRecord(updated.defaultPassword));
-        window.WebKasirAuth.addPasswordHistory(updated, "Akun demo dimigrasikan");
-      }
-      delete updated.defaultPassword;
-      saveUsers({ ...users, [normalized]: updated });
-      onToast(frozen ? `Akun ${user.name || normalized} dibekukan.` : `Akun ${user.name || normalized} diaktifkan kembali.`);
-    } catch (error) { onToast(error.message || "Status akun belum dapat diperbarui."); }
-  }
-
-  async function submitEdit(event) {
-    event.preventDefault();
-    if (!editDraft) return;
-    setFormError("");
-    const email = editDraft.email.toLowerCase();
-    const newEmail = editDraft.newEmail.trim().toLowerCase();
-    const name = editDraft.name.trim();
-    const { role, password, pin, pinConfirmation } = editDraft;
-    const current = users[email] || accounts.find((account) => account.email.toLowerCase() === email);
-    if (!current || !name) return setFormError("Nama wajib diisi.");
-    if (!EMAIL_PATTERN.test(newEmail)) return setFormError("Masukkan email yang valid.");
-    if (newEmail !== email && ((users[newEmail] && !users[newEmail].deleted) || window.WebKasirAuth?.demoUsers?.[newEmail])) return setFormError("Email tersebut sudah digunakan akun lain.");
-    if (!Object.hasOwn(ROLE_LABELS, role)) return setFormError("Role tidak valid.");
-    if (password && password.length < 6) return setFormError("Kata sandi minimal 6 karakter.");
-    if (pin && !/^[0-9]{6}$/.test(pin)) return setFormError("PIN Admin harus terdiri dari 6 angka.");
-    if (pin !== pinConfirmation) return setFormError("Konfirmasi PIN Admin tidak sama.");
-    if (role === "admin" && current.role !== "admin" && !pin) return setFormError("Buat PIN 6 angka untuk akun yang akan dijadikan Admin.");
-    if (current.role === "admin" && role !== "admin" && current.approved !== false && current.frozen !== true && activeAdmins.length <= 1) return setFormError("Role admin terakhir tidak dapat diubah.");
-
-    setSaving(true);
-    try {
-      if (current.role === "admin" || role === "admin") {
-        const requests = readRequests(ADMIN_RECOVERY_KEY);
-        if (requests.some((request) => request.type === "account-change" && request.email === email && request.status === "pending")) return setFormError("Masih ada permintaan perubahan akun Admin yang menunggu persetujuan Pemilik.");
-        const newPasswordRecord = password ? await window.WebKasirAuth.createPasswordRecord(password) : null;
-        const newPinRecord = pin ? await window.WebKasirAuth.createPinRecord(pin) : null;
-        requests.push({ id: `ADMIN-EDIT-${Date.now()}`, type: "account-change", email, oldEmail: email, newEmail, oldName: current.name || "—", newName: name, oldRole: current.role, newRole: role, name: current.name || "Admin", role: "admin", newPasswordRecord, newPinRecord, requestedAt: new Date().toISOString(), requestedBy: session.email || "admin", status: "pending" });
-        await window.WebKasirSync.saveShared(ADMIN_RECOVERY_KEY, requests);
-        closeModal(true);
-        onToast("Perubahan akun Admin dikirim ke Pemilik untuk persetujuan.");
-        return;
-      }
-
-      const updated = { ...current, name, role };
-      if (name !== String(current.name || "")) window.WebKasirAuth.addNameHistory(updated, current.name || "—", name, "Nama diubah oleh Admin");
-      if (newEmail !== email) {
-        if (!Array.isArray(updated.emailHistory)) updated.emailHistory = [];
-        if (!updated.emailHistory.some((entry) => entry.email === email)) window.WebKasirAuth.addEmailHistory(updated, email, "Email sebelum perubahan");
-        window.WebKasirAuth.addEmailHistory(updated, newEmail, "Email diubah oleh Admin");
-      }
-      if (password) {
-        delete updated.defaultPassword;
-        Object.assign(updated, await window.WebKasirAuth.createPasswordRecord(password));
-        window.WebKasirAuth.addPasswordHistory(updated, "Kata sandi diubah oleh admin");
-      } else if (updated.defaultPassword) {
-        Object.assign(updated, await window.WebKasirAuth.createPasswordRecord(updated.defaultPassword));
-        window.WebKasirAuth.addPasswordHistory(updated, "Akun demo dimigrasikan");
-        delete updated.defaultPassword;
-      }
-      const nextUsers = { ...users };
-      if (newEmail !== email) {
-        nextUsers[email] = { deleted: true };
-        nextUsers[newEmail] = updated;
-      } else nextUsers[email] = updated;
-      saveUsers(nextUsers);
-      if (email === String(session.email || "").toLowerCase()) {
-        const nextSession = { ...session, name, role, email: newEmail };
-        localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
-        onSessionChange(nextSession);
-        if (localStorage.getItem("webkasir_email")?.toLowerCase() === email) localStorage.setItem("webkasir_email", newEmail);
-        window.dispatchEvent(new CustomEvent("accountnamechange", { detail: { name } }));
-        window.dispatchEvent(new CustomEvent("accountemailchange", { detail: { email: newEmail } }));
-      }
-      closeModal(true);
-      onToast("Nama, email, role, dan perubahan kata sandi berhasil disimpan.");
-    } catch (error) {
-      setFormError(error.message || "Perubahan akun gagal disimpan.");
-    } finally { setSaving(false); }
-  }
-
-  async function rejectAccountChange(requestId) {
-    const latestRequests = readRequests(ACCOUNT_REQUESTS_KEY);
-    const request = latestRequests.find((item) => item.id === requestId && item.status === "pending");
-    if (!request) return;
-    const next = latestRequests.map((item) => item.id === requestId
-      ? { ...item, status: "rejected", reviewedAt: new Date().toISOString(), reviewedBy: session.email || "admin", reviewedByRole: "admin", reviewNote: "Silakan hubungi Pemilik atau Admin untuk informasi lebih lanjut." }
-      : item);
-    localStorage.setItem(ACCOUNT_REQUESTS_KEY, JSON.stringify(next));
-    setAccountRequests(next);
-    try {
-      await window.WebKasirSync.saveShared(ACCOUNT_REQUESTS_KEY, next);
-      onToast("Permintaan perubahan akun ditolak.");
-    } catch (error) {
-      onToast(error.message || "Keputusan belum tersimpan. Coba lagi saat server kasir terhubung.");
-    }
-  }
-
-  async function approveAccountChange(request) {
-    const latestRequests = readRequests(ACCOUNT_REQUESTS_KEY);
-    request = latestRequests.find((item) => item.id === request.id && item.status === "pending");
-    if (!request) return onToast("Permintaan ini sudah diverifikasi atau ditutup.");
-    const resolved = resolveAdminAccount(request.email, users);
-    const account = resolved?.user;
-    const currentEmail = resolved?.email || String(request.email || "").toLowerCase();
-    if (!account || account.deleted) return setFormError("Akun pemohon tidak ditemukan di akun aktif maupun riwayat emailnya.");
-    if (!["pemilik", "karyawan"].includes(account.role) || !["pemilik", "karyawan"].includes(request.role)) return setFormError("Perubahan hanya dapat disetujui untuk akun pemilik atau karyawan.");
-    const nextUsers = { ...users };
-    const updated = { ...account };
-    if (request.type === "email") {
-      const newEmail = String(request.newEmail || "").trim().toLowerCase();
-      if (!EMAIL_PATTERN.test(newEmail)) return setFormError("Alamat email baru tidak valid.");
-      const targetAccount = resolveAdminAccount(newEmail, users);
-      if (newEmail !== currentEmail && targetAccount && targetAccount.email !== currentEmail) return setFormError("Email baru sudah digunakan akun lain.");
-      if (newEmail !== currentEmail) {
-        if (!Array.isArray(updated.emailHistory)) updated.emailHistory = [];
-        if (!updated.emailHistory.some((entry) => entry.email === currentEmail)) window.WebKasirAuth.addEmailHistory(updated, currentEmail, "Email sebelum perubahan");
-        window.WebKasirAuth.addEmailHistory(updated, newEmail, "Email disetujui Admin");
-        if (request.migrationPasswordRecord && !updated.passwordHash) Object.assign(updated, request.migrationPasswordRecord);
-        delete updated.defaultPassword;
-        nextUsers[currentEmail] = { deleted: true };
-        if (String(request.email).toLowerCase() !== currentEmail) nextUsers[String(request.email).toLowerCase()] = { deleted: true };
-        nextUsers[newEmail] = updated;
-      }
-    } else if (request.type === "password") {
-      if (!request.newPasswordRecord?.passwordHash || !request.newPasswordRecord?.passwordSalt) return setFormError("Data permintaan kata sandi tidak lengkap.");
-      Object.assign(updated, request.newPasswordRecord);
-      delete updated.defaultPassword;
-      window.WebKasirAuth.addPasswordHistory(updated, "Perubahan kata sandi disetujui Admin");
-      nextUsers[currentEmail] = updated;
-    } else return;
-
-    const nextRequests = latestRequests.map((item) => item.id === request.id
-      ? { ...item, status: "approved", reviewedAt: new Date().toISOString(), reviewedBy: session.email || "admin", reviewedByRole: "admin", resolvedEmail: request.type === "email" ? request.newEmail : currentEmail }
-      : item);
-    saveUsers(nextUsers);
-    localStorage.setItem(ACCOUNT_REQUESTS_KEY, JSON.stringify(nextRequests));
-    setAccountRequests(nextRequests);
-    await Promise.all([
-      window.WebKasirSync.saveShared(USERS_KEY, nextUsers),
-      window.WebKasirSync.saveShared(ACCOUNT_REQUESTS_KEY, nextRequests),
-    ]);
-    closeModal();
-    onToast(request.type === "email" ? "Perubahan email terverifikasi dan diterapkan." : "Perubahan kata sandi terverifikasi dan diterapkan.");
-  }
-
-  async function submitPasswordReset(event) {
-    event.preventDefault();
-    if (!passwordResetTarget) return;
-    setFormError("");
-    const email = String(passwordResetTarget.email).toLowerCase();
-    if (temporaryPassword.length < 6) return setFormError("Kata sandi sementara minimal 6 karakter.");
-    if (temporaryPassword !== passwordConfirmation) return setFormError("Konfirmasi kata sandi sementara tidak sama.");
-    const latestRequests = readRequests(PASSWORD_REQUESTS_KEY);
-    const request = latestRequests.find((item) => String(item.email).toLowerCase() === email && item.status === "pending");
-    const account = resolveAdminAccount(email, users);
-    if (!request || !account) return setFormError("Permintaan atau akun tidak ditemukan.");
-    setSaving(true);
-    try {
-      const updatedUser = { ...account.user };
-      delete updatedUser.defaultPassword;
-      Object.assign(updatedUser, await window.WebKasirAuth.createPasswordRecord(temporaryPassword));
-      window.WebKasirAuth.addPasswordHistory(updatedUser, "Reset oleh admin setelah verifikasi");
-      const nextUsers = { ...users, [account.email]: updatedUser };
-      const nextRequests = latestRequests.map((item) => item.id === request.id && item.status === "pending"
-        ? { ...item, status: "completed", resolvedAt: new Date().toISOString(), resolvedBy: session.email || "admin", resolvedEmail: account.email }
-        : item);
-      saveUsers(nextUsers);
-      localStorage.setItem(PASSWORD_REQUESTS_KEY, JSON.stringify(nextRequests));
-      setPasswordRequests(nextRequests);
-      await Promise.all([
-        window.WebKasirSync.saveShared(USERS_KEY, nextUsers),
-        window.WebKasirSync.saveShared(PASSWORD_REQUESTS_KEY, nextRequests),
-      ]);
-      closeModal(true);
-      onToast("Kata sandi direset. Berikan sandi sementara kepada pengguna secara terpisah.");
-    } catch (error) { setFormError(error.message || "Kata sandi belum dapat direset."); }
-    finally { setSaving(false); }
-  }
-
-  const setEditField = (key, value) => setEditDraft((current) => ({ ...current, [key]: value, ...(key === "role" && value !== "admin" ? { pin: "", pinConfirmation: "" } : {}) }));
-  const roleLabel = (role) => ROLE_LABELS[role] || "—";
+  const filters = [
+    ["semua", "Semua"],
+    ["login", "Login"],
+    ["email", "Email"],
+    ["nama", "Nama"],
+    ["password", "Kata sandi"],
+    ["pin", "PIN"],
+  ];
 
   return (
-    <main className="content admin-page" id="akun">
-      <SupabaseAccountManager onToast={onToast} />
-      {modal?.kind === "pending" && pendingTarget && <AdminModal title="Tinjau pendaftaran akun" description="Periksa identitas akun sebelum memberikan akses." onClose={closeModal}>
-        <SummaryRows rows={[["Nama", pendingTarget.name], ["Email", modal.email], ["Role yang diminta", roleLabel(pendingTarget.role)], ...(pendingTarget.emailHistory?.find((entry) => entry.action === "Pendaftaran")?.date ? [["Waktu pendaftaran", requestDate(pendingTarget.emailHistory.find((entry) => entry.action === "Pendaftaran").date)]] : [])]} />
-        <p className="admin-review-warning">Menyetujui pendaftaran akan mengaktifkan akun ini dan memberi akses sesuai role yang diminta.</p><footer className="owner-dialog-actions"><button type="button" className="owner-outline-btn" onClick={closeModal}>Batal</button><button type="button" className="owner-primary-btn" onClick={() => approvePendingAccount(modal.email)}>Verifikasi akun</button></footer>
-      </AdminModal>}
+    <main className="content admin-page" id="log-akun">
+      <div className="product-toolbar admin-log-toolbar">
+        <label className="product-search">
+          <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+          <input type="search" aria-label="Cari nama atau email" placeholder="Cari nama atau email..." value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <div className="product-filters" aria-label="Filter aktivitas log">
+          <span>Aktivitas:</span>
+          {filters.map(([key, label]) => (
+            <Button
+              key={key}
+              variant="neutral"
+              type="button"
+              className={fieldFilter === key ? "active" : ""}
+              aria-pressed={fieldFilter === key}
+              onClick={() => setFieldFilter(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
 
-      {modal?.kind === "account-history" && accountHistoryTarget && <AdminModal title="Riwayat akun" description={`${accountHistoryTarget.user.name || "Akun"} · ${accountHistoryTarget.email}`} onClose={closeModal} className="admin-history-modal">
-        <AccountHistory user={accountHistoryTarget.user} currentEmail={accountHistoryTarget.email} />
-        <footer className="owner-dialog-actions"><button type="button" className="owner-outline-btn" onClick={closeModal}>Tutup</button></footer>
-      </AdminModal>}
+      {loadError && <p className="runtime-error" role="alert">{loadError}</p>}
 
-      {modal?.kind === "account-change" && accountChangeTarget && (() => {
-        const request = accountChangeTarget;
-        const resolved = resolveAdminAccount(request.email, users);
-        const details = request.type === "email"
-          ? [["Email akun saat ini", resolved?.email || request.email], ...(resolved && resolved.email !== String(request.email).toLowerCase() ? [["Email saat permintaan", request.email]] : []), ["Email baru", request.newEmail]]
-          : [["Kata sandi", "Kata sandi memenuhi kriteria"]];
-        return <AdminModal title="Tinjau perubahan akun" description="Periksa detail sebelum menyetujui permintaan." onClose={closeModal}>
-          <SummaryRows rows={[["Jenis permintaan", request.type === "email" ? "Perubahan email" : "Perubahan kata sandi"], ["Nama pemohon", request.name], ["Role", request.role], ...details]} />
-          <p className="account-settings-error" role="alert">{formError}</p><footer className="owner-dialog-actions"><button type="button" className="owner-outline-btn" onClick={closeModal}>Batal</button><button type="button" className="owner-primary-btn" disabled={saving} onClick={() => approveAccountChange(request)}>{saving ? "Menyimpan..." : "Setujui perubahan"}</button></footer>
-        </AdminModal>;
-      })()}
+      <section className="owner-panel admin-pending-panel" aria-labelledby="accountChangesLogTitle">
+        <header className="owner-panel-heading">
+          <div>
+            <h2 id="accountChangesLogTitle">Log Aktivitas Akun</h2>
+            <p>Histori login serta perubahan email, nama, kata sandi, dan PIN semua akun termasuk Admin.</p>
+          </div>
+          <span>{filteredLogs.length} aktivitas</span>
+        </header>
+        <Tabel columns={["WAKTU", "AKUN", "AKTIVITAS", "DETAIL", "SUMBER"]} ariaLabel="Log Aktivitas Akun">
+          <tbody>{loading ? <tr><td colSpan="5" className="history-empty">Memuat log akun...</td></tr> : filteredLogs.length ? filteredLogs.map((entry) => {
+            const changeSummary = entry.field === "login"
+              ? (entry.detail || "Berhasil masuk ke aplikasi")
+              : entry.field === "password" || entry.field === "pin"
+                ? (entry.detail || entry.label || "Data keamanan diperbarui")
+                : `${entry.oldValue || "-"} -> ${entry.newValue || "-"}`;
+            return <tr key={entry.id}>
+              <td>{requestTimeLabel(entry.at)}</td>
+              <td><b>{entry.name}</b><small className="employee-email">{entry.email} · {ROLE_LABELS[entry.role] || "Karyawan"}</small></td>
+              <td>{entry.label}</td>
+              <td>{changeSummary}</td>
+              <td><b>{entry.source || "Sistem"}</b>{entry.actor && <small className="employee-email">{entry.actor}</small>}</td>
+            </tr>;
+          }) : <tr><td colSpan="5" className="history-empty">Belum ada log aktivitas akun.</td></tr>}</tbody>
+        </Tabel>
+      </section>
+    </main>
+  );
+}
 
-      {modal?.kind === "password-reset" && passwordResetTarget && (() => {
-        const account = resolveAdminAccount(passwordResetTarget.email, users);
-        return <AdminModal title="Reset kata sandi" description="Pastikan identitas pengguna sudah diverifikasi sebelum melanjutkan." onClose={closeModal} initialFocus>
-          <SummaryRows rows={[["Nama akun", account?.user.name], ["Email", account?.email]]} />
-          <form className="admin-action-form" onSubmit={submitPasswordReset}>
-            <label className="owner-form-field">Kata sandi sementara<input type="password" autoComplete="new-password" minLength="6" required value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} /></label>
-            <label className="owner-form-field">Ulangi kata sandi sementara<input type="password" autoComplete="new-password" minLength="6" required value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} /></label>
-            <p className="admin-edit-note">Kata sandi minimal 6 karakter. Sampaikan kata sandi sementara kepada pengguna melalui jalur terpisah.</p><p className="account-settings-error" role="alert">{account ? formError : "Akun tidak ditemukan pada daftar tersinkron. Periksa email atau data akun terlebih dahulu."}</p>
-            <footer className="owner-dialog-actions"><button className="owner-outline-btn" type="button" onClick={closeModal}>Batal</button><button className="owner-primary-btn" type="submit" disabled={!account || saving}>{saving ? "Menyimpan..." : "Reset"}</button></footer>
-          </form>
-        </AdminModal>;
-      })()}
+function AdminPinSettings({ onToast }) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [draft, setDraft] = useState({ currentPin: "", newPin: "", confirmPin: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-      {modal?.kind === "edit" && editDraft && <AdminModal title="Edit akun" description={editDraft.email} onClose={closeModal} initialFocus>
-        <form className="admin-action-form" onSubmit={submitEdit}>
-          <label className="owner-form-field">Nama<input name="name" value={editDraft.name} maxLength="80" required onChange={(event) => setEditField("name", event.target.value)} /></label>
-          <label className="owner-form-field">Email<input name="email" type="email" value={editDraft.newEmail} required onChange={(event) => setEditField("newEmail", event.target.value)} /></label>
-          <label className="owner-form-field">Role<select name="role" value={editDraft.role} required onChange={(event) => setEditField("role", event.target.value)}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-          <label className="owner-form-field">Kata sandi baru<input name="password" type="password" autoComplete="new-password" minLength="6" placeholder="Kosongkan jika tidak ingin mengubah" value={editDraft.password} onChange={(event) => setEditField("password", event.target.value)} /></label>
-          {editDraft.role === "admin" && <><label className="owner-form-field">PIN Admin baru<input name="adminPin" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" placeholder="Kosongkan jika tidak ingin mengubah" value={editDraft.pin} onChange={(event) => setEditField("pin", event.target.value)} /></label><label className="owner-form-field">Ulangi PIN Admin baru<input name="adminPinConfirmation" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" placeholder="Ulangi PIN baru" value={editDraft.pinConfirmation} onChange={(event) => setEditField("pinConfirmation", event.target.value)} /></label></>}
-          <p className="admin-edit-note">Kata sandi minimal 6 karakter. PIN Admin harus 6 angka. Perubahan yang melibatkan akun Admin perlu persetujuan Pemilik.</p><p className="account-settings-error" role="alert">{formError}</p>
-          <footer className="owner-dialog-actions"><button className="owner-outline-btn" type="button" onClick={closeModal}>Batal</button><button className="owner-primary-btn" type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Simpan perubahan"}</button></footer>
-        </form>
-      </AdminModal>}
+  useEffect(() => {
+    if (!dialogOpen) return undefined;
+    document.body.classList.add("account-action-open");
+    const onEscape = (event) => {
+      if (event.key === "Escape" && !saving) setDialogOpen(false);
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.body.classList.remove("account-action-open");
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [dialogOpen, saving]);
+
+  function openDialog() {
+    setError("");
+    setDraft({ currentPin: "", newPin: "", confirmPin: "" });
+    setDialogOpen(true);
+  }
+
+  function closeDialog() {
+    if (saving) return;
+    setDialogOpen(false);
+    setError("");
+  }
+
+  const updateDigitField = (key, value) => {
+    setError("");
+    setDraft((current) => ({ ...current, [key]: value.replace(/\D/g, "").slice(0, 6) }));
+  };
+
+  async function submitPinUpdate(event) {
+    event.preventDefault();
+    setError("");
+    if (!/^\d{6}$/.test(draft.currentPin)) return setError("PIN saat ini harus terdiri dari 6 angka.");
+    if (!/^\d{6}$/.test(draft.newPin)) return setError("PIN baru harus terdiri dari 6 angka.");
+    if (draft.newPin !== draft.confirmPin) return setError("Konfirmasi PIN baru belum sama.");
+    if (draft.newPin === draft.currentPin) return setError("Gunakan PIN baru yang berbeda dari PIN saat ini.");
+
+    setSaving(true);
+    try {
+      await updateAdminPin({ currentPin: draft.currentPin, newPin: draft.newPin });
+      setDraft({ currentPin: "", newPin: "", confirmPin: "" });
+      setDialogOpen(false);
+      onToast("PIN admin berhasil diperbarui.");
+    } catch (pinError) {
+      setError(pinError.message || "PIN admin belum dapat diperbarui.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="content account-settings" id="pengaturan-admin">
+      <div className="account-settings-dialog">
+        <div className="account-settings-actions">
+          <button type="button" className="account-settings-action" onClick={openDialog}>
+            <span className="account-settings-action-icon" aria-hidden="true">⌑</span>
+            <span>
+              <h2>Edit PIN Admin</h2>
+              <p>Ubah PIN 6 angka yang digunakan untuk membuka halaman Admin.</p>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {dialogOpen && (
+        <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+          <div className="account-action-backdrop" onClick={closeDialog} />
+          <section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeAdminPinTitle">
+            <header className="owner-dialog-heading">
+              <div>
+                <h2 id="changeAdminPinTitle">Edit PIN Admin</h2>
+                <p>Masukkan PIN saat ini untuk memperbarui PIN 6 angka Admin.</p>
+              </div>
+            </header>
+            <form className="account-settings-form" onSubmit={submitPinUpdate}>
+              <label>
+                PIN saat ini
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength="6"
+                  autoComplete="current-password"
+                  placeholder="••••••"
+                  autoFocus
+                  required
+                  value={draft.currentPin}
+                  onChange={(event) => updateDigitField("currentPin", event.target.value)}
+                />
+              </label>
+              <label>
+                PIN baru (6 angka)
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength="6"
+                  autoComplete="new-password"
+                  placeholder="••••••"
+                  required
+                  value={draft.newPin}
+                  onChange={(event) => updateDigitField("newPin", event.target.value)}
+                />
+              </label>
+              <label>
+                Ulangi PIN baru
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength="6"
+                  autoComplete="new-password"
+                  placeholder="••••••"
+                  required
+                  value={draft.confirmPin}
+                  onChange={(event) => updateDigitField("confirmPin", event.target.value)}
+                />
+              </label>
+              <p className="account-settings-error" role="alert">{error}</p>
+              <footer className="owner-dialog-actions">
+                <CloseButton disabled={saving} onClick={closeDialog}>Batal</CloseButton>
+                <SaveButton disabled={saving}>{saving ? "Menyimpan..." : "Simpan PIN"}</SaveButton>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
 
 function AdminApp() {
+  const [activePage, setActivePage] = useState("admin");
   const [session, setSession] = useState(readSession);
+  const [currentUserId, setCurrentUserId] = useState("");
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeStatus, setRuntimeStatus] = useState("Menyiapkan halaman admin...");
   const [runtimeError, setRuntimeError] = useState("");
@@ -618,11 +648,11 @@ function AdminApp() {
           window.location.replace("#/login");
           return;
         }
-        await loadAuthRuntime();
         const currentSession = readSession();
         const nextSession = { ...currentSession, email: profile.email, role: profile.role, name: profile.name || currentSession.name };
         localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
         if (active) {
+          setCurrentUserId(profile.id || "");
           setSession(nextSession);
           setRuntimeReady(true);
           setRuntimeStatus("Halaman siap. Masukkan PIN untuk melanjutkan.");
@@ -651,37 +681,24 @@ function AdminApp() {
     event.preventDefault();
     setPinError("");
     if (!runtimeReady) return setPinError(runtimeError || "Layanan akun sedang disiapkan. Coba lagi sebentar.");
-    const users = readUsers();
-    // Supabase profiles are the source of truth for signed-in accounts. They are
-    // not necessarily mirrored in the legacy local account store.
-    const account = resolveAdminAccount(session.email, users) || (session.role === "admin"
-      ? { email: String(session.email || "").toLowerCase(), user: { email: session.email, name: session.name, role: "admin" } }
-      : null);
-    const isDemo = Boolean(account && !users[account.email] && window.WebKasirAuth?.demoUsers?.[account.email]);
-    if (!account || account.user.role !== "admin") return setPinError("Akun Admin tidak ditemukan.");
+    if (!/^\d{6}$/.test(pin)) return setPinError("PIN admin harus terdiri dari 6 angka.");
     setPinSubmitting(true);
     try {
-      if (!await window.WebKasirAuth.verifyPin(pin, account.user, isDemo)) {
-        setPinError("PIN admin tidak sesuai. Coba lagi.");
-        setPin("");
-        return;
-      }
+      await verifyAdminPin(pin);
       document.body.classList.remove("admin-pin-locked");
       setUnlocked(true);
-    } catch (error) { setPinError(error.message || "PIN admin tidak dapat diverifikasi."); }
-    finally { setPinSubmitting(false); }
+    } catch (error) {
+      setPinError(error.message || "PIN admin tidak sesuai. Coba lagi.");
+      setPin("");
+    } finally { setPinSubmitting(false); }
   }
 
   function requestPinRecovery() {
-    const users = readUsers();
     const email = String(session.email || "").toLowerCase();
-    const account = resolveAdminAccount(email, users) || (session.role === "admin"
-      ? { email, user: { email, name: session.name, role: "admin" } }
-      : null);
-    if (!account || account.user.role !== "admin") return setPinError("Akun Admin tidak ditemukan.");
+    if (!email || session.role !== "admin") return setPinError("Akun Admin tidak ditemukan.");
     const requests = readRequests(ADMIN_RECOVERY_KEY);
     if (!requests.some((item) => item.email === email && item.type === "pin" && item.status === "pending")) {
-      requests.push({ id: `ADMIN-REC-${Date.now()}`, type: "pin", email, name: account.user.name || "Admin", role: "admin", requestedAt: new Date().toISOString(), status: "pending" });
+      requests.push({ id: `ADMIN-REC-${Date.now()}`, type: "pin", email, name: session.name || "Admin", role: "admin", requestedAt: new Date().toISOString(), status: "pending" });
       localStorage.setItem(ADMIN_RECOVERY_KEY, JSON.stringify(requests));
     }
     setPinRequestSent(true);
@@ -690,10 +707,18 @@ function AdminApp() {
 
   function showToast(message) { setToast(message); }
 
+  const pageTitle = activePage === "logs" ? "Log Akun" : activePage === "settings" ? "Pengaturan Akun" : "Manajemen Akun";
+
   return (
     <>
-      <DashboardLayout role="admin" activePage="admin" onNavigate={() => {}} title="Manajemen Akun">
-        <AccountManagement session={session} onSessionChange={setSession} onToast={showToast} />
+      <DashboardLayout role="admin" activePage={activePage} onNavigate={setActivePage} title={pageTitle}>
+        {activePage === "admin" && (
+          <main className="content admin-page" id="akun">
+            <SupabaseAccountManager currentUserId={currentUserId} onToast={showToast} />
+          </main>
+        )}
+        {activePage === "logs" && <AdminAccountLogs />}
+        {activePage === "settings" && <AdminPinSettings onToast={showToast} />}
       </DashboardLayout>
       {!unlocked && <AdminPinGate pin={pin} onPinChange={(value) => { setPin(value); setPinError(""); setPinRequestSent(false); }} onSubmit={submitPin} onForgot={requestPinRecovery} error={pinError} status={runtimeStatus} disabled={!runtimeReady || pinSubmitting} submitting={pinSubmitting} requestSent={pinRequestSent} />}
       <div id="toast" className={`toast${toast ? " show" : ""}`} data-testid="toast" role="status" aria-live="polite">{toast}</div>

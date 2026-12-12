@@ -28,12 +28,12 @@ const percentageChange = (current, previous) => previous
   ? ((current - previous) / previous * 100).toFixed(1).replace(".", ",") + "%"
   : current ? "100,0%" : "0,0%";
 
-function BarChart({ values, labels, selectedIndex = -1, pink = false, testId }) {
+function BarChart({ values, labels, testId }) {
   const max = Math.max(250000, Math.ceil(Math.max(...values, 0) / 250000) * 250000);
   const lines = [max / 4, max / 2, max * 3 / 4];
 
   return (
-    <div className={pink ? "chart chart--sm" : "chart"} data-testid={testId}>
+    <div className="chart" data-testid={testId}>
       {lines.map((value) => (
         <div className="gl" key={value} style={{ bottom: value / max * 100 + "%" }}>
           <span>{value >= 1000000 ? "1,0 jt" : value / 1000 + " rb"}</span>
@@ -44,7 +44,7 @@ function BarChart({ values, labels, selectedIndex = -1, pink = false, testId }) 
           <div className="bar-col" key={labels[index]}>
             <span className="tip" style={{ bottom: value / max * 100 + "%" }}>{rupiah(value)}</span>
             <div
-              className={"bar" + (pink ? " bar--pink" : "") + (selectedIndex === index ? " bar--sel" : "")}
+              className="bar"
               style={{ height: value / max * 100 + "%" }}
             />
             <em>{labels[index]}</em>
@@ -151,7 +151,6 @@ function PaymentSummary({ transactions, todayKey }) {
 export default function HalamanRingkasan() {
   const [transactions, setTransactions] = useState(readTransactions);
   const [rangeKey, setRangeKey] = useState("today");
-  const [predictionOffset, setPredictionOffset] = useState(1);
 
   useEffect(() => subscribeToTransactions(setTransactions), []);
 
@@ -178,27 +177,6 @@ export default function HalamanRingkasan() {
     };
   }, [transactions, todayKey]);
 
-  const prediction = useMemo(() => {
-    const start = shiftDays(today, -29);
-    const totalsByDate = new Map();
-    transactions
-      .filter((transaction) => transaction.date >= dateKey(start) && transaction.date <= todayKey)
-      .forEach((transaction) => totalsByDate.set(transaction.date, (totalsByDate.get(transaction.date) || 0) + Number(transaction.total || 0)));
-    const weekdayTotals = Array(7).fill(0);
-    const weekdayDays = Array(7).fill(0);
-
-    for (let offset = 0; offset < 30; offset += 1) {
-      const date = shiftDays(start, offset);
-      const weekday = mondayIndex(date);
-      weekdayTotals[weekday] += totalsByDate.get(dateKey(date)) || 0;
-      weekdayDays[weekday] += 1;
-    }
-    return weekdayTotals.map((total, index) => weekdayDays[index] ? total / weekdayDays[index] : 0);
-  }, [transactions, todayKey]);
-
-  const predictedDate = shiftDays(today, predictionOffset);
-  const predictedWeekday = mondayIndex(predictedDate);
-
   const orderTypeStats = useMemo(() => {
     const regular = currentRows.filter((transaction) => transaction.purchaseType !== "Online");
     const online = currentRows.filter((transaction) => transaction.purchaseType === "Online");
@@ -211,8 +189,6 @@ export default function HalamanRingkasan() {
       platform: platformEntries,
     };
   }, [currentRows]);
-
-  const predictedValue = prediction[predictedWeekday] || 0;
 
   return (
     <main className="content dashboard-content" id="dashboardView">
@@ -261,32 +237,6 @@ export default function HalamanRingkasan() {
             <PieChart title="Penjualan pesanan online" subtitle="Perbandingan omzet per platform" entries={orderTypeStats.platform} />
           </div>
         </section>
-      </section>
-
-      <section className="pred-section">
-        <div className="sec-head">
-          <div><h2>Prediksi Penjualan</h2><p>Pilih tanggal prediksi dari besok hingga 30 hari ke depan.</p></div>
-          <label className="select">
-            <select value={predictionOffset} onChange={(event) => setPredictionOffset(Number(event.target.value))} style={{ minWidth: 226 }} data-testid="prediction-date-select" aria-label="Pilih tanggal prediksi">
-              {Array.from({ length: 30 }, (_, index) => {
-                const offset = index + 1;
-                const date = shiftDays(today, offset);
-                return <option value={offset} key={offset}>{date.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</option>;
-              })}
-            </select>
-            <svg className="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
-          </label>
-        </div>
-        <div className="card split">
-          <div><BarChart values={prediction} labels={DAYS} selectedIndex={predictedWeekday} pink testId="prediction-chart" /><div style={{ height: 26 }} /></div>
-          <div>
-            <div className="est" data-testid="prediction-estimate">
-              <span className="ic-circle"><svg className="i" viewBox="0 0 24 24"><path d="M5 16l4.5-4.5 3 3L19 8" /></svg></span>
-              <div><small>Perkiraan omzet · {predictedDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</small><strong>{rupiah(predictedValue)}</strong></div>
-            </div>
-            <div className="attn"><h4>Perlu diperhatikan</h4><ul><li><span className="dot" style={{ background: "#b8643c", width: 8, height: 8 }} />Sambal tambahan tersisa 8 porsi.</li></ul></div>
-          </div>
-        </div>
       </section>
     </main>
   );

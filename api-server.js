@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { listAccountLogs, listCredentialChangeRequestsForActor, recordAccountLogin, recordPasswordRecoveryLog, reviewCredentialChangeRequest, submitCredentialChangeRequest, updateAdminPin, updateManagedAccount, updateOwnProfileName, verifyAdminPin } from "./functions/_lib/credentialRequests.js";
 
 async function loadLocalSupabaseConfig() {
   try {
@@ -58,6 +59,33 @@ const bodySchemas = {
   accountManage: Joi.object({
     userId: Joi.string().guid({ version: ["uuidv4", "uuidv5"] }).required(),
     action: Joi.string().valid("freeze", "unfreeze", "delete").required(),
+  }).unknown(false).messages(schemaMessages),
+  accountUpdate: Joi.object({
+    userId: Joi.string().guid({ version: ["uuidv4", "uuidv5"] }).required(),
+    name: Joi.string().trim().min(1).max(80).required(),
+    email: Joi.string().email().max(254).required(),
+    password: Joi.string().min(8).max(128).allow("").optional(),
+  }).unknown(false).messages(schemaMessages),
+  adminPinVerify: Joi.object({
+    pin: Joi.string().pattern(/^\d{6}$/).required(),
+  }).unknown(false).messages(schemaMessages),
+  adminPinUpdate: Joi.object({
+    currentPin: Joi.string().pattern(/^\d{6}$/).required(),
+    newPin: Joi.string().pattern(/^\d{6}$/).required(),
+  }).unknown(false).messages(schemaMessages),
+  profileNameUpdate: Joi.object({
+    name: Joi.string().trim().min(1).max(80).required(),
+    currentPassword: Joi.string().min(1).max(128).required(),
+  }).unknown(false).messages(schemaMessages),
+  credentialRequestCreate: Joi.object({
+    type: Joi.string().valid("email", "password").required(),
+    currentPassword: Joi.string().min(1).max(128).required(),
+    newEmail: Joi.when("type", { is: "email", then: Joi.string().email().max(254).required(), otherwise: Joi.forbidden() }),
+    newPassword: Joi.when("type", { is: "password", then: Joi.string().min(8).max(128).required(), otherwise: Joi.forbidden() }),
+  }).unknown(false).messages(schemaMessages),
+  credentialRequestReview: Joi.object({
+    requestId: Joi.string().trim().min(1).max(128).required(),
+    decision: Joi.string().valid("approve", "reject").required(),
   }).unknown(false).messages(schemaMessages),
 };
 
@@ -277,19 +305,21 @@ api.post("/accounts/create", validateBody(bodySchemas.accountCreate), async (req
   const orphanEmailProfile = profileRows.find((profile) => !authUsersById.has(profile.id)
     && String(profile.email || "").toLowerCase() === email.trim().toLowerCase());
   if (orphanEmailProfile) return response.status(409).json({ error: "Email ini masih terhubung ke profil lama tanpa akun Auth. Minta pengelola project membersihkan profil lama di tabel public.profiles." });
+  const dbOwnerExists = linkedProfiles.some((profile) => {
+    const authUser = authUsersById.get(profile.id);
+    return profile.role === "pemilik" && profile.approved && Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
+  });
   const activeOwner = linkedProfiles.some((profile) => {
     const authUser = authUsersById.get(profile.id);
     return profile.role === "pemilik" && profile.approved && !profile.frozen && Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
   });
-  // Only a real Owner profile blocks creating the first Owner. A stale
-  // requested_role value on an Admin/Karyawan account is not an Owner account.
-  const ownerExists = linkedProfiles.some((profile) => profile.role === "pemilik");
-  if (requestedRole === "pemilik" && ownerExists) return response.status(409).json({ error: "Akun Pemilik sudah ada. Hapus akun Pemilik lama yang belum aktif sebelum membuat yang baru." });
   if (requestedRole !== "pemilik" && !activeOwner) return response.status(409).json({ error: "Buat akun Pemilik pertama sebelum membuat akun lain." });
+  // Bypass the single-owner INSERT trigger when an active Pemilik already exists, then promote via service role.
+  const initialRequestedRole = requestedRole === "pemilik" && dbOwnerExists ? "karyawan" : requestedRole;
   const userMetadata = {
     name,
-    requested_role: requestedRole,
-    bootstrap_owner: requestedRole === "pemilik",
+    requested_role: initialRequestedRole,
+    bootstrap_owner: requestedRole === "pemilik" && !dbOwnerExists,
   };
   const { data, error } = await client.auth.admin.createUser({
     email: email.trim().toLowerCase(),
@@ -300,6 +330,11 @@ api.post("/accounts/create", validateBody(bodySchemas.accountCreate), async (req
   if (error) return response.status(502).json({ error: error.message || "Akun belum dapat dibuat." });
   let profileSaved = false;
   try {
+    if (initialRequestedRole !== requestedRole) {
+      await client.auth.admin.updateUserById(data.user.id, {
+        user_metadata: { name, requested_role: requestedRole, bootstrap_owner: false },
+      });
+    }
     const profileQuery = new URLSearchParams({ id: `eq.${data.user.id}` });
     const profileResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?${profileQuery}`, {
       method: "PATCH",
@@ -332,15 +367,11 @@ api.post("/accounts/manage", validateBody(bodySchemas.accountManage), async (req
   if (!target && action === "delete") {
     const { data, error } = await adminClient.auth.admin.getUserById(userId);
     if (error || !data.user) return response.status(404).json({ error: "Akun Supabase tidak ditemukan." });
-    if (data.user.user_metadata?.requested_role === "pemilik" && (data.user.email_confirmed_at || data.user.confirmed_at)) {
-      return response.status(403).json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." });
-    }
     const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
     if (deleteError) return response.status(502).json({ error: deleteError.message || "Undangan belum dapat dibatalkan." });
     return response.json({ ok: true });
   }
   if (!target) return response.status(404).json({ error: "Akun Supabase tidak ditemukan." });
-  if (target.role === "pemilik") return response.status(403).json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." });
   if (["freeze", "delete"].includes(action) && target.role === "admin" && target.approved && !target.frozen) {
     const query = new URLSearchParams({ role: "eq.admin", approved: "eq.true", frozen: "eq.false", select: "id" });
     const responseAdmins = await fetch(`${supabaseUrl}/rest/v1/profiles?${query}`, { headers });
@@ -360,6 +391,192 @@ api.post("/accounts/manage", validateBody(bodySchemas.accountManage), async (req
   });
   if (!updateResponse.ok) return response.status(502).json({ error: "Status akun belum dapat diperbarui di Supabase." });
   return response.json({ ok: true, frozen: action === "freeze" });
+});
+
+api.post("/accounts/update", validateBody(bodySchemas.accountUpdate), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan manajemen akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await updateManagedAccount({
+      client,
+      url: supabaseUrl,
+      secret,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Perubahan akun belum dapat disimpan." });
+  }
+});
+
+api.post("/accounts/pin/verify", validateBody(bodySchemas.adminPinVerify), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan verifikasi PIN belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await verifyAdminPin({
+      client,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "PIN admin belum dapat diverifikasi." });
+  }
+});
+
+api.post("/accounts/pin/update", validateBody(bodySchemas.adminPinUpdate), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan pengaturan PIN belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await updateAdminPin({
+      client,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "PIN admin belum dapat diperbarui." });
+  }
+});
+
+api.get("/accounts/logs", async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan log akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await listAccountLogs({
+      client,
+      url: supabaseUrl,
+      secret,
+      actorProfile: request.authProfile,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Log akun belum dapat dimuat." });
+  }
+});
+
+api.post("/accounts/profile-name", validateBody(bodySchemas.profileNameUpdate), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !publishableKey || !secret) return response.status(503).json({ error: "Layanan pembaruan nama belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await updateOwnProfileName({
+      client,
+      url: supabaseUrl,
+      publishableKey,
+      secret,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Nama belum dapat diperbarui." });
+  }
+});
+
+api.post("/accounts/logs/password-recovery", async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan log akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await recordPasswordRecoveryLog({
+      client,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Log pemulihan kata sandi belum tersimpan." });
+  }
+});
+
+api.post("/accounts/logs/login", async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan log akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await recordAccountLogin({ client, actorUser: request.authUser });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Log login belum tersimpan." });
+  }
+});
+
+api.get("/accounts/change-requests", async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan verifikasi akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const requests = await listCredentialChangeRequestsForActor({
+      client,
+      url: supabaseUrl,
+      secret,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+    });
+    return response.json(requests);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Daftar permintaan verifikasi belum dapat dimuat." });
+  }
+});
+
+api.post("/accounts/change-requests", validateBody(bodySchemas.credentialRequestCreate), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !publishableKey || !secret) return response.status(503).json({ error: "Layanan verifikasi akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await submitCredentialChangeRequest({
+      client,
+      url: supabaseUrl,
+      publishableKey,
+      secret,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Permintaan perubahan akun belum dapat dikirim." });
+  }
+});
+
+api.post("/accounts/change-requests/review", validateBody(bodySchemas.credentialRequestReview), async (request, response) => {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!supabaseUrl || !secret) return response.status(503).json({ error: "Layanan verifikasi akun belum dikonfigurasi di server." });
+  const client = createClient(supabaseUrl, secret, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  try {
+    const result = await reviewCredentialChangeRequest({
+      client,
+      url: supabaseUrl,
+      secret,
+      actorUser: request.authUser,
+      actorProfile: request.authProfile,
+      body: request.body,
+    });
+    return response.status(result.status).json(result.payload);
+  } catch (error) {
+    return response.status(502).json({ error: error.message || "Verifikasi permintaan belum dapat diproses." });
+  }
 });
 
 api.get("/state", async (request, response) => {

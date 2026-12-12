@@ -63,7 +63,3 @@ export async function replaceProductsInSupabase(products) {
     if (error) throw new Error(`Gagal menghapus produk lama dari Supabase: ${error.message}`);
   }
 }
-
-export async function initializeProductsInSupabase() {
-  return fetchProductsFromSupabase();
-}

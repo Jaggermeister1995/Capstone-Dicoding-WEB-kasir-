@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { listAccountLogs, listCredentialChangeRequestsForActor, recordAccountLogin, recordPasswordRecoveryLog, reviewCredentialChangeRequest, submitCredentialChangeRequest, updateAdminPin, updateManagedAccount, updateOwnProfileName, verifyAdminPin } from "../../_lib/credentialRequests.js";
 
 const managerOnlyKeys = new Set([
   "webkasir_users",
@@ -171,15 +172,11 @@ async function manageAccount(request, env, url, actor) {
     if (!target && body.action === "delete") {
       const { data, error } = await adminClient(url, secret).auth.admin.getUserById(body.userId);
       if (error || !data.user) return json({ error: "Akun Supabase tidak ditemukan." }, 404);
-      if (data.user.user_metadata?.requested_role === "pemilik" && (data.user.email_confirmed_at || data.user.confirmed_at)) {
-        return json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." }, 403);
-      }
       const { error: deleteError } = await adminClient(url, secret).auth.admin.deleteUser(body.userId);
       if (deleteError) return json({ error: deleteError.message || "Undangan belum dapat dibatalkan." }, 502);
       return json({ ok: true });
     }
     if (!target) return json({ error: "Akun Supabase tidak ditemukan." }, 404);
-    if (target.role === "pemilik") return json({ error: "Akun Pemilik hanya dapat dikelola melalui project Supabase." }, 403);
 
     if (["freeze", "delete"].includes(body.action) && target.role === "admin" && target.approved && !target.frozen) {
       const query = new URLSearchParams({ role: "eq.admin", approved: "eq.true", frozen: "eq.false", select: "id" });
@@ -251,20 +248,26 @@ export async function onRequest(context) {
         return json({ error: "Isi nama, email, peran, dan sandi awal minimal 8 karakter dengan benar." }, 400);
       }
       const accounts = await listManagedAccounts(config.url, secret);
-      const activeOwner = accounts.some((account) => account.requested_role === "pemilik" && account.email_confirmed && account.approved && !account.frozen);
-      const ownerInviteExists = accounts.some((account) => account.requested_role === "pemilik");
-      if (requestedRole === "pemilik" && ownerInviteExists) return json({ error: "Akun Pemilik sudah ada. Hapus akun Pemilik lama yang belum aktif sebelum membuat yang baru." }, 409);
+      const dbOwnerExists = accounts.some((account) => account.role === "pemilik" && account.approved && account.email_confirmed);
+      const activeOwner = accounts.some((account) => account.role === "pemilik" && account.email_confirmed && account.approved && !account.frozen);
       if (requestedRole !== "pemilik" && !activeOwner) return json({ error: "Buat akun Pemilik pertama sebelum membuat akun lain." }, 409);
       const client = adminClient(config.url, secret);
+      // Bypass the single-owner INSERT trigger when an active Pemilik already exists, then promote via service role.
+      const initialRequestedRole = requestedRole === "pemilik" && dbOwnerExists ? "karyawan" : requestedRole;
       const { data, error } = await client.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
-        user_metadata: { name, requested_role: requestedRole, bootstrap_owner: requestedRole === "pemilik" },
+        user_metadata: { name, requested_role: initialRequestedRole, bootstrap_owner: requestedRole === "pemilik" && !dbOwnerExists },
       });
       if (error) return json({ error: error.message || "Akun belum dapat dibuat." }, 502);
       let profileSaved = false;
       try {
+        if (initialRequestedRole !== requestedRole) {
+          await client.auth.admin.updateUserById(data.user.id, {
+            user_metadata: { name, requested_role: requestedRole, bootstrap_owner: false },
+          });
+        }
         const profileQuery = new URLSearchParams({ id: `eq.${data.user.id}` });
         const profileResponse = await fetch(`${config.url}/rest/v1/profiles?${profileQuery}`, {
           method: "PATCH",
@@ -282,6 +285,129 @@ export async function onRequest(context) {
     }
     if (path === "accounts/manage" && request.method === "POST") {
       return await manageAccount(request, env, config.url, { ...auth, user: auth.user });
+    }
+    if (path === "accounts/update" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan manajemen akun belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await updateManagedAccount({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        secret,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/pin/verify" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan verifikasi PIN belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await verifyAdminPin({
+        client: adminClient(config.url, secret),
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/pin/update" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan pengaturan PIN belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await updateAdminPin({
+        client: adminClient(config.url, secret),
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/logs" && request.method === "GET") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan log akun belum dikonfigurasi di Cloudflare." }, 503);
+      const result = await listAccountLogs({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        secret,
+        actorProfile: auth.profile,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/profile-name" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan pembaruan nama belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await updateOwnProfileName({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        publishableKey: config.key,
+        secret,
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/logs/password-recovery" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan log akun belum dikonfigurasi di Cloudflare." }, 503);
+      const result = await recordPasswordRecoveryLog({
+        client: adminClient(config.url, secret),
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/logs/login" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan log akun belum dikonfigurasi di Cloudflare." }, 503);
+      const result = await recordAccountLogin({
+        client: adminClient(config.url, secret),
+        actorUser: auth.user,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/change-requests" && request.method === "GET") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan verifikasi akun belum dikonfigurasi di Cloudflare." }, 503);
+      const result = await listCredentialChangeRequestsForActor({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        secret,
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+      });
+      return json(result);
+    }
+    if (path === "accounts/change-requests" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan verifikasi akun belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await submitCredentialChangeRequest({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        publishableKey: config.key,
+        secret,
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
+    }
+    if (path === "accounts/change-requests/review" && request.method === "POST") {
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan verifikasi akun belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const result = await reviewCredentialChangeRequest({
+        client: adminClient(config.url, secret),
+        url: config.url,
+        secret,
+        actorUser: auth.user,
+        actorProfile: auth.profile,
+        body,
+      });
+      return json(result.payload, result.status);
     }
     if (path === "state" && request.method === "GET") {
       const result = await rpc(config.url, config.key, token, "app_shared_get_state");

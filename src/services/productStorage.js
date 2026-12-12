@@ -1,8 +1,6 @@
 import { fetchProductsFromSupabase, replaceProductsInSupabase } from "./supabaseProducts.js";
 import { clearServiceError, reportServiceError } from "./serviceErrors.js";
 
-export const PRODUCT_STORAGE_KEY = "webkasir_products";
-
 let productsCache = [];
 let refreshPromise = null;
 let pollTimer = null;

@@ -1,9 +1,0 @@
-{{ if eq .Data.bootstrap_owner true }}
-<h2>Verifikasi email Pemilik</h2>
-<p>Masukkan kode berikut di aplikasi untuk mengaktifkan akun Pemilik pertama:</p>
-<p style="font-size: 28px; font-weight: 700; letter-spacing: 6px;">{{ .Token }}</p>
-{{ else }}
-<h2>Konfirmasi email</h2>
-<p>Konfirmasi alamat email ini untuk melanjutkan pendaftaran akun.</p>
-<p><a href="{{ .ConfirmationURL }}">Konfirmasi email</a></p>
-{{ end }}

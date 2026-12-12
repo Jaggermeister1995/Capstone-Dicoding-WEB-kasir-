@@ -10,7 +10,7 @@ import { Tabel_Riwayat_karyawan } from "../../components/shared/Tabel.jsx";
 import { readProducts, subscribeToProducts } from "../../services/productStorage.js";
 import { fetchStorePaymentSettings } from "../../services/supabaseStoreFinance.js";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
-import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
+import { loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { saveSalesTransaction } from "../../services/supabaseSales.js";
 import { reportServiceError } from "../../services/serviceErrors.js";
 
@@ -91,7 +91,6 @@ export default function HalamanKaryawan() {
     (async () => {
       try {
         await loadSyncRuntime();
-        await loadAuthRuntime();
         if (!active) return;
         window.WebKasirSync.poll(() => {
           if (!active) return;

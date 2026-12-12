@@ -7,7 +7,7 @@ import HalamanRiwayatKeuangan from "./HalamanRiwayatKeuangan.jsx";
 import AccountSettings from "../AccountSettings.jsx";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { refreshTransactionsFromSupabase } from "../../services/transactionStorage.js";
-import { initializeProductsInSupabase } from "../../services/supabaseProducts.js";
+import { refreshProductsFromSupabase } from "../../services/productStorage.js";
 import { clearServiceError, reportServiceError } from "../../services/serviceErrors.js";
 
 const titles = {
@@ -40,7 +40,7 @@ export default function HalamanPemilik() {
         await loadAuthRuntime();
         if (!active) return;
 
-        await initializeProductsInSupabase();
+        await refreshProductsFromSupabase({ force: true });
         localStorage.removeItem("webkasir_products");
         try {
           await window.WebKasirSync.clearLegacyProducts();
@@ -49,9 +49,7 @@ export default function HalamanPemilik() {
           if (active) setToast("Produk sudah di Supabase, tetapi salinan lama di server kasir belum terhapus.");
         }
         await refreshTransactionsFromSupabase({ force: true });
-        window.WebKasirSync.poll((nextState) => {
-          if (!active) return;
-        });
+        window.WebKasirSync.poll(() => {});
       } catch (error) {
         reportServiceError("sync", "Data awal belum dapat dimuat dari server kasir atau Supabase. Periksa koneksi, lalu coba lagi.", () => window.location.reload());
         if (active) setToast("Data belum dapat dimuat. Periksa koneksi server kasir dan Supabase.");

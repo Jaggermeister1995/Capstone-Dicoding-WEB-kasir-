@@ -35,18 +35,6 @@
     return user?.role === "admin" && (isDemo || !user.adminPinHash) && pin === "123456";
   }
 
-  async function verifyPassword(password, user, isDemo = false) {
-    if (user?.passwordHash && user?.passwordSalt) {
-      if (!window.crypto?.subtle) throw new Error("Browser tidak mendukung verifikasi sandi aman. Buka aplikasi melalui HTTPS atau localhost.");
-      const key = await window.crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-      const bits = await window.crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromBase64(user.passwordSalt), iterations: 120000, hash: "SHA-256" }, key, 256);
-      const actual = toBase64(new Uint8Array(bits));
-      return actual === user.passwordHash;
-    }
-    if (user?.defaultPassword) return password === user.defaultPassword;
-    return isDemo ? password === "123456" : password.length >= 6;
-  }
-
   function addPasswordHistory(user, action) {
     const history = Array.isArray(user.passwordHistory) ? user.passwordHistory : [];
     history.push({ date: new Date().toISOString(), action });
@@ -71,5 +59,5 @@
     user.nameHistory = history;
   }
 
-  window.WebKasirAuth = { demoUsers, createPasswordRecord, verifyPassword, createPinRecord, verifyPin, addPasswordHistory, addPinHistory, addEmailHistory, addNameHistory };
+  window.WebKasirAuth = { demoUsers, createPasswordRecord, createPinRecord, verifyPin, addPasswordHistory, addPinHistory, addEmailHistory, addNameHistory };
 })();

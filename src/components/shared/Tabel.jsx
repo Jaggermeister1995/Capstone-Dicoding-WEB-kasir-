@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import DeleteButton from "./ButtonDelete.jsx";
-import DatePicker from "./DatePicker.jsx";
 
 const rupiah = (amount) => `Rp${Math.round(Number(amount) || 0).toLocaleString("id-ID")}`;
 const PRODUCT_PRICE_KEYS = ["priceGoFood", "priceGrabFood", "priceShopeeFood"];
@@ -51,30 +50,6 @@ export function Tabel_Riwayat_karyawan({ rows = [], selectedCount = 0, selectabl
         <DeleteButton id="requestDeleteSelectedHistoryButton" disabled={selectedCount === 0} onClick={onRequestDelete}>Minta persetujuan hapus</DeleteButton>
       </footer>
     </>
-  );
-}
-
-export function Tabel_Riwayat_Pemilik() {
-  const [selectedDate, setSelectedDate] = useState("");
-  const updateDate = (event) => {
-    const value = event.target.value;
-    setSelectedDate(value);
-    window.dispatchEvent(new CustomEvent("ownerhistorydatechange", { detail: value }));
-  };
-
-  return (
-    <Tabel
-      columns={["TANGGAL & WAKTU", "NO. PESANAN", "KARYAWAN", "TIPE PEMBELIAN", "PEMBAYARAN", "TOTAL"]}
-      tableClassName="owner-table transaction-table"
-      scrollClassName="owner-table-scroll transaction-table-scroll"
-      ariaLabel="Daftar transaksi"
-      bodyId="ownerHistoryRows"
-      panelClassName="owner-panel transaction-table-panel"
-      title="Aktivitas keuangan"
-      countId="ownerTransactionCount"
-      countText="0 transaksi"
-      headerAction={<DatePicker id="ownerHistoryDateFilter" label="Tanggal" value={selectedDate} onChange={updateDate} className="transaction-date-filter" />}
-    />
   );
 }
 
@@ -204,47 +179,5 @@ export default function Tabel({
       )}
       {table}
     </section>
-  );
-}
-
-export function TabelDariTemplate({
-  headers = "",
-  tableclass = "owner-table",
-  scrollclass = "owner-table-scroll",
-  scrollmode = "bounded",
-  headervariant = "maroon",
-  bodyid = "",
-  selectallid = "",
-  selectalllabel = "Pilih semua baris",
-  "aria-label": ariaLabel,
-  panelclass = "",
-  title = "",
-  description = "",
-  countid = "",
-  counttext = "",
-  sortlabel = "",
-  children,
-}) {
-  const columns = headers.split("|").filter(Boolean);
-  return (
-    <Tabel
-      columns={columns}
-      tableClassName={tableclass}
-      scrollClassName={scrollclass}
-      scrollMode={scrollmode}
-      headerVariant={headervariant}
-      ariaLabel={ariaLabel}
-      bodyId={bodyid}
-      selectAllId={selectallid}
-      selectAllLabel={selectalllabel}
-      panelClassName={panelclass}
-      title={title}
-      description={description}
-      countId={countid}
-      countText={counttext}
-      sortLabel={sortlabel}
-    >
-      {children}
-    </Tabel>
   );
 }

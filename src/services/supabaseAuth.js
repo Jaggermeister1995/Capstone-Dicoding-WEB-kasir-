@@ -47,6 +47,12 @@ export async function signInWithProfile(email, password) {
       const approvers = pendingApprovers(profile);
       throw new Error(`Akun belum disetujui${approvers.length ? ` oleh ${approvers.join(" dan ")}` : ""}.`);
     }
+    if (data.session?.access_token) {
+      await fetch("/api/v1/accounts/logs/login", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+      }).catch(() => {});
+    }
     return { user: data.user, profile };
   } catch (profileError) {
     await supabase.auth.signOut();
@@ -151,89 +157,126 @@ export async function sendPasswordReset(email) {
 export async function setRecoveredPassword(password) {
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw new Error(error.message);
+  await apiRequest("accounts/logs/password-recovery", { method: "POST" }).catch(() => {});
   await supabase.auth.signOut();
 }
 
-export async function changeAuthenticatedPassword(currentPassword, nextPassword) {
-  const { data: { user }, error: sessionError } = await supabase.auth.getUser();
+async function apiRequest(path, { method = "GET", body, fallbackError, authError } = {}) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) throw new Error(sessionError.message);
-  if (!user?.email) throw new Error("Sesi akun berakhir. Masuk kembali untuk mengganti kata sandi.");
-  const { error: verifyError } = await supabase.auth.signInWithPassword({ email: user.email, password: currentPassword });
-  if (verifyError) throw new Error("Kata sandi saat ini tidak sesuai.");
-  const { error } = await supabase.auth.updateUser({ password: nextPassword });
-  if (error) throw new Error(error.message);
-}
+  if (!session?.access_token) throw new Error(authError || "Sesi Supabase Auth berakhir. Silakan masuk kembali.");
 
-export async function verifyAuthenticatedPassword(password) {
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error) throw new Error(error.message);
-  if (!user?.email) throw new Error("Sesi akun berakhir. Masuk kembali untuk melanjutkan.");
-  const { error: verifyError } = await supabase.auth.signInWithPassword({ email: user.email, password });
-  if (verifyError) throw new Error("Kata sandi saat ini tidak sesuai.");
-}
-
-export async function changeAuthenticatedEmail(currentPassword, nextEmail) {
-  const { data: { user }, error: sessionError } = await supabase.auth.getUser();
-  if (sessionError) throw new Error(sessionError.message);
-  if (!user?.email) throw new Error("Sesi akun berakhir. Masuk kembali untuk mengganti email.");
-  const { error: verifyError } = await supabase.auth.signInWithPassword({ email: user.email, password: currentPassword });
-  if (verifyError) throw new Error("Kata sandi saat ini tidak sesuai.");
-  const { error } = await supabase.auth.updateUser({ email: nextEmail.trim().toLowerCase() });
-  if (error) throw new Error(error.message);
-}
-
-export async function changeProfileName(userId, name) {
-  const { error } = await supabase.from("profiles").update({ name: name.trim() }).eq("id", userId);
-  if (error) throw new Error(`Nama belum dapat diperbarui: ${error.message}`);
-}
-
-export async function reviewAuthAccount(userId) {
-  const { error } = await supabase.rpc("review_auth_account", {
-    target_user_id: userId,
+  const response = await fetch(`/api/v1/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  if (error) throw new Error(error.message);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || fallbackError || "Permintaan belum dapat diproses.");
+  return result;
+}
+
+export async function updateOwnProfileName({ name, currentPassword }) {
+  return apiRequest("accounts/profile-name", {
+    method: "POST",
+    body: { name: name.trim(), currentPassword },
+    authError: "Sesi akun berakhir. Masuk kembali untuk mengganti nama.",
+    fallbackError: "Nama belum dapat diperbarui.",
+  });
 }
 
 export async function listAuthProfiles() {
-  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-  if (!session?.access_token) throw new Error("Sesi Supabase Auth diperlukan untuk melihat akun.");
-  const response = await fetch("/api/v1/accounts/list", {
-    headers: { Authorization: `Bearer ${session.access_token}` },
+  return apiRequest("accounts/list", {
+    authError: "Sesi Supabase Auth diperlukan untuk melihat akun.",
+    fallbackError: "Daftar akun belum dapat dimuat.",
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Daftar akun belum dapat dimuat.");
-  return result;
 }
 
 export async function createAuthAccount({ email, name, requestedRole, password }) {
-  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-  if (!session?.access_token) throw new Error("Sesi Admin berakhir. Masuk kembali untuk membuat akun.");
-
-  const response = await fetch("/api/v1/accounts/create", {
+  return apiRequest("accounts/create", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ email: email.trim().toLowerCase(), name: name.trim(), requestedRole, password }),
+    body: { email: email.trim().toLowerCase(), name: name.trim(), requestedRole, password },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk membuat akun.",
+    fallbackError: "Akun belum dapat dibuat.",
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Akun belum dapat dibuat.");
-  return result;
 }
 
 export async function manageAuthAccount({ userId, action }) {
-  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-  if (!session?.access_token) throw new Error("Sesi Admin berakhir. Masuk kembali untuk mengelola akun.");
-
-  const response = await fetch("/api/v1/accounts/manage", {
+  return apiRequest("accounts/manage", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ userId, action }),
+    body: { userId, action },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk mengelola akun.",
+    fallbackError: "Perubahan akun belum tersimpan.",
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Perubahan akun belum tersimpan.");
-  return result;
+}
+
+export async function updateAuthAccount({ userId, name, email, password }) {
+  return apiRequest("accounts/update", {
+    method: "POST",
+    body: {
+      userId,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      ...(password ? { password } : {}),
+    },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk mengubah akun.",
+    fallbackError: "Perubahan akun belum dapat disimpan.",
+  });
+}
+
+export async function listCredentialChangeRequests() {
+  return apiRequest("accounts/change-requests", {
+    authError: "Sesi Supabase Auth diperlukan untuk memeriksa permintaan akun.",
+    fallbackError: "Daftar permintaan perubahan akun belum dapat dimuat.",
+  });
+}
+
+export async function submitCredentialChangeRequest({ type, currentPassword, newEmail, newPassword }) {
+  return apiRequest("accounts/change-requests", {
+    method: "POST",
+    body: type === "email"
+      ? { type, currentPassword, newEmail: newEmail.trim().toLowerCase() }
+      : { type, currentPassword, newPassword },
+    authError: "Sesi akun berakhir. Masuk kembali untuk mengirim permintaan.",
+    fallbackError: "Permintaan perubahan akun belum dapat dikirim.",
+  });
+}
+
+export async function reviewCredentialChangeRequest({ requestId, decision }) {
+  return apiRequest("accounts/change-requests/review", {
+    method: "POST",
+    body: { requestId, decision },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk memverifikasi permintaan.",
+    fallbackError: "Verifikasi permintaan belum tersimpan.",
+  });
+}
+
+export async function verifyAdminPin(pin) {
+  return apiRequest("accounts/pin/verify", {
+    method: "POST",
+    body: { pin },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk membuka halaman Admin.",
+    fallbackError: "PIN admin belum dapat diverifikasi.",
+  });
+}
+
+export async function updateAdminPin({ currentPin, newPin }) {
+  return apiRequest("accounts/pin/update", {
+    method: "POST",
+    body: { currentPin, newPin },
+    authError: "Sesi Admin berakhir. Masuk kembali untuk mengubah PIN admin.",
+    fallbackError: "PIN admin belum dapat diperbarui.",
+  });
+}
+
+export async function listAccountLogs() {
+  return apiRequest("accounts/logs", {
+    authError: "Sesi Admin berakhir. Masuk kembali untuk melihat log akun.",
+    fallbackError: "Log akun belum dapat dimuat.",
+  });
 }
 
 export async function signOut() {
