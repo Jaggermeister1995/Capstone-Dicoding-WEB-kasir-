@@ -10,7 +10,7 @@ async function loadLocalSupabaseConfig() {
   try {
     const envText = await readFile(resolve(".env.local"), "utf8");
     for (const line of envText.split(/\r?\n/)) {
-      const match = line.match(/^\s*(VITE_SUPABASE_URL|VITE_SUPABASE_PUBLISHABLE_KEY|SUPABASE_SERVICE_ROLE_KEY)\s*=\s*(.*?)\s*$/);
+      const match = line.match(/^\s*(VITE_SUPABASE_URL|VITE_SUPABASE_PUBLISHABLE_KEY|SUPABASE_SERVICE_ROLE_KEY|AI_SERVICE_URL|AI_SERVICE_API_KEY)\s*=\s*(.*?)\s*$/);
       if (!match || process.env[match[1]]) continue;
       process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, "$2");
     }
@@ -86,6 +86,24 @@ const bodySchemas = {
   credentialRequestReview: Joi.object({
     requestId: Joi.string().trim().min(1).max(128).required(),
     decision: Joi.string().valid("approve", "reject").required(),
+  }).unknown(false).messages(schemaMessages),
+  aiAsk: Joi.object({
+    question: Joi.string().trim().min(2).max(500).required(),
+    period: Joi.string().valid("latest_day", "previous_day", "last_7_days", "all").allow(null).optional(),
+  }).unknown(false).messages(schemaMessages),
+  aiInsights: Joi.object({
+    period: Joi.string().valid("latest_day", "previous_day", "last_7_days", "all").required(),
+  }).unknown(false).messages(schemaMessages),
+  aiFacts: Joi.object({
+    period: Joi.string().valid("latest_day", "previous_day", "last_7_days", "all").required(),
+  }).unknown(false).messages(schemaMessages),
+  aiPredict: Joi.object({
+    days: Joi.number().integer().min(1).max(30).required(),
+  }).unknown(false).messages(schemaMessages),
+  aiReconcile: Joi.object({
+    date: Joi.string().isoDate().required(),
+    stok_ayam_awal: Joi.number().min(0).max(100000).required(),
+    stok_ayam_sisa: Joi.number().min(0).max(Joi.ref("stok_ayam_awal")).required(),
   }).unknown(false).messages(schemaMessages),
 };
 
@@ -211,6 +229,11 @@ function requireAccountManager(request, response, next) {
   return response.status(403).json({ error: "Hanya Pemilik atau Admin yang dapat mengelola data akun." });
 }
 
+function requireOwner(request, response, next) {
+  if (request.authProfile?.role === "pemilik" && request.authProfile.approved && !request.authProfile.frozen) return next();
+  return response.status(403).json({ error: "Fitur Asisten AI hanya tersedia untuk akun Pemilik aktif." });
+}
+
 function protectSharedKey(request, response, next) {
   const key = String(request.body?.key || "");
   const managerOnly = [
@@ -233,6 +256,100 @@ function createAuthenticatedSupabaseClient(request) {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
     global: { headers: { Authorization: `Bearer ${request.authToken}` } },
   });
+}
+
+function normalizeAiMenu(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").replace(/\s*\+\s*/g, " ");
+}
+
+async function loadAiContext(request) {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) throw new Error("Sesi Supabase belum dapat digunakan untuk membaca data AI.");
+
+  const rows = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await supabase
+      .from("transaksi")
+      .select("id,id_transaksi,tanggal,menu,jumlah,harga_satuan,total,kanal_penjualan,metode_pembayaran")
+      .order("tanggal", { ascending: true })
+      .range(start, start + pageSize - 1);
+    if (error) throw new Error("Riwayat transaksi Supabase belum dapat dibaca: " + error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+    if (rows.length > 50000) throw new Error("Data transaksi melebihi batas analisis 50.000 baris.");
+  }
+
+  const { data: products, error: productError } = await supabase
+    .from("katalog_produk")
+    .select("nama,harga");
+  if (productError) throw new Error("Katalog Supabase belum dapat dibaca: " + productError.message);
+
+  const transactions = rows.map((row, index) => {
+    const orderId = String(row.id_transaksi || row.id || "pesanan-" + (index + 1));
+    const channel = String(row.kanal_penjualan || "").trim().toLowerCase();
+    const payment = String(row.metode_pembayaran || "unknown").trim().toLowerCase();
+    const derivedChannel = ["warung", "kios", "langsung", "reguler"].includes(channel)
+      ? "kios"
+      : channel || (["grab", "gofood", "grabfood", "shopeefood", "aplikasi online"].includes(payment) ? "online" : "unknown");
+    const amount = Number(row.total) || 0;
+    return {
+      transaction_id: String(row.id || orderId + "-" + (index + 1)),
+      order_id: orderId,
+      date: row.tanggal || null,
+      product: normalizeAiMenu(row.menu) || "Menu Tidak Tercatat",
+      qty: Math.max(1, Number(row.jumlah) || 1),
+      amount: amount > 0 ? amount : null,
+      payment_method: payment,
+      channel: derivedChannel,
+    };
+  });
+
+  const menu = Object.fromEntries((products || []).map((product) => [
+    normalizeAiMenu(product.nama),
+    { harga_normal: Number(product.harga) || 0, takaran_ayam: 1.0 },
+  ]).filter(([name]) => name));
+
+  return { transactions, menu };
+}
+
+async function callAiService(path, body) {
+  const baseUrl = (process.env.AI_SERVICE_URL || "").trim().replace(/\/+$/, "");
+  const key = (process.env.AI_SERVICE_API_KEY || "").trim();
+  if (!baseUrl || !key) throw new Error("Alamat dan kunci internal AI Service belum diatur di .env.local.");
+  const result = await fetch(baseUrl + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-API-Key": key },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(90000),
+  });
+  let data = {};
+  try { data = await result.json(); } catch {}
+  if (!result.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : data.error;
+    const error = new Error(detail || "AI Service merespons HTTP " + result.status + ".");
+    error.status = result.status === 422 ? 422 : 502;
+    throw error;
+  }
+  return data;
+}
+
+async function runAiActivity(request, response, { path, type, input, payload }) {
+  try {
+    const context = await loadAiContext(request);
+    const result = await callAiService(path, { ...payload, ...context });
+    const supabase = createAuthenticatedSupabaseClient(request);
+    const { error } = await supabase.from("ai_activity").insert({
+      user_id: request.authUser.id,
+      activity_type: type,
+      request: input,
+      response: result,
+    });
+    if (error) throw new Error("Jawaban AI selesai, tetapi riwayat belum tersimpan di Supabase: " + error.message);
+    return response.json(result);
+  } catch (error) {
+    return response.status(error.status || 502).json({ error: error.message || "Permintaan Asisten AI gagal." });
+  }
 }
 
 app.use("/api/v1", requireActiveAuth);
@@ -613,6 +730,72 @@ api.delete("/shared", validateBody(bodySchemas.sharedDelete), protectSharedKey, 
   const { error } = await supabase.rpc("app_shared_delete", { item_key: request.body.key });
   if (error) return response.status(502).json({ error: error.message || "Data bersama belum dapat dihapus dari Supabase." });
   response.json({ ok: true });
+});
+
+api.get("/ai/history", requireOwner, async (request, response) => {
+  const supabase = createAuthenticatedSupabaseClient(request);
+  if (!supabase) return response.status(503).json({ error: "Supabase belum dikonfigurasi untuk riwayat Asisten AI." });
+  const { data, error } = await supabase
+    .from("ai_activity")
+    .select("id,activity_type,request,response,created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) return response.status(502).json({ error: "Riwayat Asisten AI belum dapat dimuat: " + error.message });
+  return response.json({ items: data || [] });
+});
+
+api.post("/ai/ask", requireOwner, validateBody(bodySchemas.aiAsk), (request, response) => {
+  const input = { question: request.body.question, period: request.body.period || null };
+  return runAiActivity(request, response, {
+    path: "/v1/ask",
+    type: "ask",
+    input,
+    payload: input,
+  });
+});
+
+api.post("/ai/insights", requireOwner, validateBody(bodySchemas.aiInsights), (request, response) => {
+  const input = { period: request.body.period };
+  return runAiActivity(request, response, {
+    path: "/v1/insights",
+    type: "insights",
+    input,
+    payload: { ...input, include_facts: true },
+  });
+});
+
+api.post("/ai/facts", requireOwner, validateBody(bodySchemas.aiFacts), (request, response) => {
+  const input = { period: request.body.period };
+  return runAiActivity(request, response, {
+    path: "/v1/facts",
+    type: "facts",
+    input,
+    payload: input,
+  });
+});
+
+api.post("/ai/predict", requireOwner, validateBody(bodySchemas.aiPredict), (request, response) => {
+  const input = { days: request.body.days };
+  return runAiActivity(request, response, {
+    path: "/v1/predict",
+    type: "predict",
+    input,
+    payload: input,
+  });
+});
+
+api.post("/ai/reconcile", requireOwner, validateBody(bodySchemas.aiReconcile), (request, response) => {
+  const input = {
+    date: request.body.date,
+    stok_ayam_awal: request.body.stok_ayam_awal,
+    stok_ayam_sisa: request.body.stok_ayam_sisa,
+  };
+  return runAiActivity(request, response, {
+    path: "/v1/reconcile",
+    type: "reconcile",
+    input,
+    payload: input,
+  });
 });
 
 api.put("/products", (_request, response) => {

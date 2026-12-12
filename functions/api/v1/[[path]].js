@@ -65,6 +65,187 @@ async function rpc(url, key, token, name, args = {}) {
   return { data: result };
 }
 
+const AI_PERIODS = new Set(["latest_day", "previous_day", "last_7_days", "all"]);
+
+function normalizeAiMenu(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").replace(/\s*\+\s*/g, " ");
+}
+
+function aiError(message, status = 502) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+async function loadAiContext(config, token) {
+  const transactions = [];
+  const pageSize = 1000;
+  const fields = "id,id_transaksi,tanggal,menu,jumlah,total,kanal_penjualan,metode_pembayaran";
+
+  for (let offset = 0; ; offset += pageSize) {
+    const query = new URLSearchParams({
+      select: fields,
+      order: "tanggal.asc",
+      limit: String(pageSize),
+      offset: String(offset),
+    });
+    const { response, result } = await supabaseFetch(config.url, config.key, token, `/rest/v1/transaksi?${query}`);
+    if (!response.ok) throw aiError("Riwayat transaksi Supabase belum dapat dibaca.");
+    transactions.push(...(Array.isArray(result) ? result : []));
+    if (!Array.isArray(result) || result.length < pageSize) break;
+    if (transactions.length > 50000) throw aiError("Data transaksi melebihi batas analisis 50.000 baris.", 413);
+  }
+
+  const productQuery = new URLSearchParams({ select: "nama,harga" });
+  const { response: productResponse, result: products } = await supabaseFetch(config.url, config.key, token, `/rest/v1/katalog_produk?${productQuery}`);
+  if (!productResponse.ok) throw aiError("Katalog Supabase belum dapat dibaca.");
+
+  const normalizedTransactions = transactions.map((row, index) => {
+    const orderId = String(row.id_transaksi || row.id || `pesanan-${index + 1}`);
+    const channel = String(row.kanal_penjualan || "").trim().toLowerCase();
+    const payment = String(row.metode_pembayaran || "unknown").trim().toLowerCase();
+    const derivedChannel = ["warung", "kios", "langsung", "reguler"].includes(channel)
+      ? "kios"
+      : channel || (["grab", "gofood", "grabfood", "shopeefood", "aplikasi online"].includes(payment) ? "online" : "unknown");
+    const amount = Number(row.total) || 0;
+    return {
+      transaction_id: String(row.id || `${orderId}-${index + 1}`),
+      order_id: orderId,
+      date: row.tanggal || null,
+      product: normalizeAiMenu(row.menu) || "Menu Tidak Tercatat",
+      qty: Math.max(1, Number(row.jumlah) || 1),
+      amount: amount > 0 ? amount : null,
+      payment_method: payment,
+      channel: derivedChannel,
+    };
+  });
+
+  const menu = Object.fromEntries((Array.isArray(products) ? products : []).map((product) => [
+    normalizeAiMenu(product.nama),
+    { harga_normal: Number(product.harga) || 0, takaran_ayam: 1.0 },
+  ]).filter(([name]) => name));
+
+  return { transactions: normalizedTransactions, menu };
+}
+
+async function callAiService(env, path, body) {
+  const rawUrl = String(env.AI_SERVICE_URL || "").trim();
+  const key = String(env.AI_SERVICE_API_KEY || "").trim();
+  if (!rawUrl || !key) throw aiError("AI Service belum dikonfigurasi di Cloudflare.", 503);
+
+  let serviceUrl;
+  try {
+    serviceUrl = new URL(rawUrl);
+  } catch {
+    throw aiError("Alamat AI Service di Cloudflare tidak valid.", 503);
+  }
+  if (serviceUrl.protocol !== "https:") throw aiError("AI Service produksi harus memakai alamat HTTPS.", 503);
+
+  serviceUrl.pathname = `${serviceUrl.pathname.replace(/\/+$/, "")}${path}`;
+  serviceUrl.search = "";
+  serviceUrl.hash = "";
+  try {
+    const response = await fetch(serviceUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(90000),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = typeof result.detail === "string" ? result.detail : result.error;
+      throw aiError(detail || `AI Service merespons HTTP ${response.status}.`, response.status === 422 ? 422 : 502);
+    }
+    return result;
+  } catch (error) {
+    if (error.status) throw error;
+    throw aiError("AI Service belum dapat dihubungi. Periksa alamat dan koneksi layanan.");
+  }
+}
+
+async function saveAiActivity(config, token, userId, type, input, result) {
+  const { response, result: saved } = await supabaseFetch(config.url, config.key, token, "/rest/v1/ai_activity", {
+    user_id: userId,
+    activity_type: type,
+    request: input,
+    response: result,
+  });
+  if (!response.ok) throw aiError("Jawaban AI selesai, tetapi riwayat belum tersimpan di Supabase.");
+  return saved;
+}
+
+async function handleAiRoute(request, env, config, token, auth, path) {
+  if (auth.profile.role !== "pemilik") return json({ error: "Asisten AI hanya tersedia untuk akun Pemilik." }, 403);
+  if (path === "ai/history" && request.method === "GET") {
+    const query = new URLSearchParams({
+      select: "id,activity_type,request,response,created_at",
+      order: "created_at.desc",
+      limit: "100",
+    });
+    const { response: historyResponse, result } = await supabaseFetch(config.url, config.key, token, `/rest/v1/ai_activity?${query}`);
+    if (!historyResponse.ok) return json({ error: "Riwayat Asisten AI belum dapat dimuat dari Supabase." }, 502);
+    return json({ items: Array.isArray(result) ? result : [] });
+  }
+  if (request.method !== "POST") return json({ error: "Metode permintaan Asisten AI tidak didukung." }, 405);
+
+  let body;
+  try { body = await readJson(request); }
+  catch (error) { return json({ error: error.message }, /terlalu besar/.test(error.message) ? 413 : 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Data permintaan Asisten AI tidak valid." }, 400);
+
+  let type;
+  let servicePath;
+  let input;
+  let payload;
+  if (path === "ai/ask") {
+    const question = String(body.question || "").trim();
+    if (question.length < 2 || question.length > 500 || (body.period != null && !AI_PERIODS.has(body.period))) {
+      return json({ error: "Isi pertanyaan (2-500 karakter) dan periode yang valid." }, 400);
+    }
+    type = "ask";
+    servicePath = "/v1/ask";
+    input = { question, period: body.period || null };
+    payload = input;
+  } else if (["ai/insights", "ai/facts"].includes(path)) {
+    if (!AI_PERIODS.has(body.period)) return json({ error: "Periode Asisten AI tidak valid." }, 400);
+    type = path === "ai/insights" ? "insights" : "facts";
+    servicePath = path === "ai/insights" ? "/v1/insights" : "/v1/facts";
+    input = { period: body.period };
+    payload = path === "ai/insights" ? { ...input, include_facts: true } : input;
+  } else if (path === "ai/predict") {
+    const days = Number(body.days);
+    if (!Number.isInteger(days) || days < 1 || days > 30) return json({ error: "Jumlah hari prediksi harus antara 1 dan 30." }, 400);
+    type = "predict";
+    servicePath = "/v1/predict";
+    input = { days };
+    payload = input;
+  } else if (path === "ai/reconcile") {
+    const date = String(body.date || "");
+    const start = Number(body.stok_ayam_awal);
+    const remaining = Number(body.stok_ayam_sisa);
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
+    const validDate = parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date;
+    if (!validDate || !Number.isFinite(start) || !Number.isFinite(remaining) || start < 0 || remaining < 0 || remaining > start) {
+      return json({ error: "Tanggal dan jumlah stok harus valid; stok sisa tidak boleh melebihi stok awal." }, 400);
+    }
+    type = "reconcile";
+    servicePath = "/v1/reconcile";
+    input = { date, stok_ayam_awal: start, stok_ayam_sisa: remaining };
+    payload = input;
+  } else {
+    return json({ error: "Endpoint Asisten AI tidak ditemukan." }, 404);
+  }
+
+  try {
+    const context = await loadAiContext(config, token);
+    const result = await callAiService(env, servicePath, { ...payload, ...context });
+    await saveAiActivity(config, token, auth.user.id, type, input, result);
+    return json(result);
+  } catch (error) {
+    return json({ error: error.message || "Permintaan Asisten AI gagal." }, error.status || 502);
+  }
+}
+
 async function digest(value) {
   const bytes = new TextEncoder().encode(value);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -230,6 +411,8 @@ export async function onRequest(context) {
   if (auth.error) return auth.error;
 
   try {
+    if (path.startsWith("ai/")) return await handleAiRoute(request, env, config, token, auth, path);
+
     if (path === "accounts/list" && request.method === "GET") {
       if (!["admin", "pemilik"].includes(auth.profile.role)) return json({ error: "Hanya Admin atau Pemilik yang dapat melihat daftar akun." }, 403);
       if (!env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: "Daftar akun Supabase belum dikonfigurasi di Cloudflare." }, 503);

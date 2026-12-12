@@ -1139,3 +1139,63 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
   .pie-chart-content { gap: 12px; }
   .order-pie { width: 126px; height: 126px; flex-basis: 126px; }
 }
+
+.ai-page { display: grid; gap: 18px; }
+.ai-page-heading { align-items: end; }
+.ai-page-heading > div p { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.ai-period-field, .ai-form-stack label, .ai-chat-form label {
+  display: grid; gap: 6px; color: var(--text); font-size: 12px; font-weight: 700;
+}
+.ai-period-field select, .ai-form-stack input, .ai-form-stack select, .ai-chat-form textarea {
+  width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid var(--line);
+  border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 13px;
+}
+.ai-chat-form textarea { resize: vertical; min-height: 82px; line-height: 1.5; }
+.ai-period-field select:focus-visible, .ai-form-stack input:focus-visible, .ai-form-stack select:focus-visible, .ai-chat-form textarea:focus-visible {
+  outline: 2px solid var(--maroon); outline-offset: 2px;
+}
+.ai-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.ai-panel { min-width: 0; }
+.ai-panel-body, .ai-chat-form, .ai-result { padding: 16px 20px 20px; }
+.ai-form-stack { display: grid; gap: 12px; }
+.ai-stock-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ai-action-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-action-row small, .ai-save-state { color: var(--muted); font-size: 12px; }
+.ai-result { padding-top: 0; color: var(--text); font-size: 13px; line-height: 1.55; }
+.ai-result > p + p, .ai-result > ul, .ai-recommendations { margin-top: 12px; }
+.ai-result ul { padding-left: 20px; color: var(--muted); }
+.ai-recommendations { display: grid; gap: 9px; }
+.ai-recommendations p { padding-top: 9px; border-top: 1px solid var(--line); }
+.ai-result-line { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ai-assumption { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.ai-chat-panel { display: flex; flex-direction: column; min-height: 330px; }
+.ai-chat-log { display: grid; align-content: start; gap: 12px; max-height: 390px; overflow: auto; padding: 4px 20px 16px; }
+.ai-empty, .ai-history-empty { padding: 16px 20px 20px; color: var(--muted); font-size: 13px; }
+.ai-message { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.ai-question, .ai-answer { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.ai-question b { color: var(--maroon); }
+.ai-answer b { color: var(--muted); }
+.ai-message ul { padding-left: 20px; color: var(--muted); }
+.ai-chat-form { display: grid; gap: 8px; margin-top: auto; border-top: 1px solid var(--line); }
+.ai-chat-form .ai-action-row { margin-top: 2px; }
+.ai-error { padding: 11px 14px; border-left: 3px solid #a33b36; background: #fff5f3; color: #7d2926; font-size: 13px; line-height: 1.45; }
+.ai-history-panel { min-width: 0; }
+.ai-history-panel > .ai-error { margin: 0 20px 14px; }
+.ai-history-list { display: grid; max-height: 430px; overflow: auto; list-style: none; }
+.ai-history-list li { display: grid; gap: 6px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.ai-history-list li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
+.ai-history-list time { color: var(--muted); font-size: 11px; }
+.ai-history-list p { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ai-page button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 3px; }
+
+@media (max-width: 900px) {
+  .ai-tools-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .ai-page-heading { align-items: stretch; }
+  .ai-period-field { width: 100%; }
+  .ai-panel-body, .ai-chat-form { padding-right: 14px; padding-left: 14px; }
+  .ai-chat-log { padding-right: 14px; padding-left: 14px; }
+  .ai-stock-fields { grid-template-columns: 1fr; }
+  .ai-history-list li { padding-right: 14px; padding-left: 14px; }
+}

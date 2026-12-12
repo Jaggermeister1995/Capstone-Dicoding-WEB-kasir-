@@ -4,6 +4,7 @@ import Button from "./shared/Button.jsx";
 const menus = {
   owner: [
     ["nav-ringkasan", "Ringkasan", "chart"],
+    ["nav-asisten-ai", "Asisten AI", "chat"],
     ["nav-produk", "Produk", "products"],
     ["nav-keuangan", "Riwayat Keuangan", "finance"],
     ["nav-karyawan", "Karyawan", "people"],
@@ -22,7 +23,7 @@ const menus = {
 };
 
 const pageTitles = {
-  owner: { "nav-ringkasan": "Ringkasan Penjualan", "nav-produk": "Produk", "nav-keuangan": "Riwayat Keuangan", "nav-karyawan": "Karyawan", "nav-pengaturan": "Pengaturan Akun" },
+  owner: { "nav-ringkasan": "Ringkasan Penjualan", "nav-asisten-ai": "Asisten AI", "nav-produk": "Produk", "nav-keuangan": "Riwayat Keuangan", "nav-karyawan": "Karyawan", "nav-pengaturan": "Pengaturan Akun" },
   employee: { "nav-buat-pesanan": "Buat Pesanan", "nav-riwayat": "Riwayat Pesanan", "nav-pengaturan": "Pengaturan Akun" },
   admin: { "nav-admin": "Manajemen Akun", "nav-log-akun": "Log Akun", "nav-pengaturan": "Pengaturan Akun" },
 };
@@ -30,6 +31,7 @@ const pageTitles = {
 function Icon({ name }) {
   const paths = {
     chart: <><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M8 16v-4M12 16V9M16 16v-6" /></>,
+    chat: <><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 3v-3.5a2 2 0 0 1-3-1.5v-8a2 2 0 0 1 2-2Z" /><path d="M8 10h8M8 13.5h5" /></>,
     history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     products: <><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M8 10h8M8 14h8" /></>,
     finance: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h4" /></>,
@@ -42,6 +44,7 @@ function Icon({ name }) {
 
 const pageKeys = {
   "nav-ringkasan": "summary",
+  "nav-asisten-ai": "ai",
   "nav-produk": "products",
   "nav-keuangan": "finance",
   "nav-karyawan": "employees",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import DashboardLayout from "../../layouts/DashboardLayout.jsx";
 import HalamanKaryawanPemilik from "./HalamanKaryawanPemilik.jsx";
 import HalamanProduk from "./HalamanProduk.jsx";
@@ -10,8 +10,11 @@ import { refreshTransactionsFromSupabase } from "../../services/transactionStora
 import { refreshProductsFromSupabase } from "../../services/productStorage.js";
 import { clearServiceError, reportServiceError } from "../../services/serviceErrors.js";
 
+const HalamanAsistenAI = lazy(() => import("./HalamanAsistenAI.jsx"));
+
 const titles = {
   summary: "Ringkasan Penjualan",
+  ai: "Asisten AI",
   products: "Produk",
   finance: "Riwayat Keuangan",
   employees: "Karyawan",
@@ -62,6 +65,9 @@ export default function HalamanPemilik() {
   return (
     <DashboardLayout role="owner" activePage={activePage} onNavigate={setActivePage} title={titles[activePage]}>
       <div hidden={activePage !== "summary"}><HalamanRingkasan /></div>
+      <div hidden={activePage !== "ai"}>
+        {activePage === "ai" && <Suspense fallback={<div className="dashboard-guard" role="status">Memuat Asisten AI…</div>}><HalamanAsistenAI /></Suspense>}
+      </div>
       <div hidden={activePage !== "products"}><HalamanProduk /></div>
       <div hidden={activePage !== "finance"}><HalamanRiwayatKeuangan /></div>
       <div hidden={activePage !== "employees"}><HalamanKaryawanPemilik onToast={setToast} /></div>

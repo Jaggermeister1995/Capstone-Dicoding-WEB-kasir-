@@ -1,154 +1,136 @@
 # Web Kasir Ayam Goreng Bawang Putih Bu Ningsih
 
-Aplikasi kasir untuk membuat pesanan, mencatat pembayaran, mengelola produk, dan melihat laporan. Antarmuka menggunakan React dan Vite. Pengembangan lokal memakai API Express; deployment Cloudflare memakai Pages Functions dan menyimpan data bersama di Supabase.
+Aplikasi kasir berbasis React dan Vite. Supabase menyimpan akun, katalog, pesanan, dan pengaturan pembayaran. Express melayani API saat pengembangan lokal, sedangkan Cloudflare Pages Functions melayani API setelah deploy.
 
 ## Fitur
 
 ### Karyawan
 
-- Membuat pesanan, mencari menu, memilih kategori, dan mengelola keranjang.
-- Memproses pembayaran tunai atau non-tunai.
+- Membuat pesanan dan memproses pembayaran tunai, QRIS, atau transfer.
 - Melihat riwayat pesanan milik akun yang sedang masuk.
-- Meminta penghapusan pesanan. Pesanan hanya dihapus setelah Pemilik meninjau detail dan menyetujuinya.
-- Mengubah nama, email, dan kata sandi akun.
+- Mengajukan penghapusan pesanan kepada Pemilik.
+- Mengubah pengaturan akunnya.
 
 ### Pemilik
 
 - Melihat ringkasan penjualan dan laporan keuangan.
-- Mengelola produk, termasuk menambah dan menghapus produk.
-- Memverifikasi pendaftaran Admin dan Karyawan.
-- Meninjau permintaan hapus pesanan Karyawan, lalu menyetujui atau menolaknya.
-- Mengelola akun Karyawan dan pengaturan toko.
+- Mengelola katalog, pengeluaran, QRIS, rekening, dan akun Karyawan.
+- Meninjau permintaan penghapusan pesanan.
 
 ### Admin
 
-- Masuk ke halaman Admin dengan PIN.
-- Mengelola akun dan permintaan perubahan akun.
-- Pendaftaran Admin baru harus disetujui Pemilik.
+- Membuat akun melalui popup Manajemen Akun dengan sandi awal.
+- Mengelola status akun dan membuka halaman Admin dengan PIN.
+- Membuat akun Pemilik pertama. Akun yang dibuat Admin langsung terkonfirmasi dan aktif.
 
-## Menjalankan di komputer ini
+## Menjalankan secara lokal
 
-Pastikan Node.js dan npm tersedia, lalu jalankan dari folder proyek:
+Gunakan Node.js `^20.19.0` atau `>=22.12.0`, beserta npm. Dari folder proyek, pasang dependensi:
 
 ```bash
 npm install
+```
+
+Buat `.env.local` dari `.env.example`, lalu isi konfigurasi Supabase:
+
+```dotenv
+VITE_SUPABASE_URL=https://PROJECT_REF.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SERVICE_ROLE_KEY=...
+```
+
+`SUPABASE_SERVICE_ROLE_KEY` dipakai oleh API server dan jangan pernah dibagikan atau ditulis ke kode frontend. File `.env.local` diabaikan Git.
+
+Jalankan aplikasi:
+
+```bash
 npm run dev
 ```
 
-Buka alamat berikut di browser:
+Buka `http://localhost:5173`. Perintah ini menjalankan Vite dan API Express lokal pada port `3001`. Tekan `Ctrl+C` di terminal untuk menghentikannya.
 
-```text
-http://localhost:5173
-```
+## Supabase dan akun
 
-Perintah `npm run dev` menjalankan Vite dan API Express kasir. API berjalan di port `3001`, sedangkan Vite menyediakan halaman web dan meneruskan permintaan API.
+Aplikasi memakai tabel Supabase yang sudah ada untuk katalog (`katalog_produk`), pesanan (`transaksi`), pengaturan toko (`pengaturan_toko`), dan pengeluaran (`pengeluaran`). Profil dan role akun berada di `public.profiles`, sementara kredensial dikelola Supabase Auth.
 
-Untuk masuk dengan akun Supabase, buat `.env.local` dari `.env.example`, isi URL proyek dan publishable key dari pengaturan API Supabase, lalu mulai ulang server. Tanpa konfigurasi tersebut, halaman login tetap terbuka.
+Buat akun Admin pertama dari Authentication > Users di Supabase Dashboard. Pastikan email akun itu dikonfirmasi. Setelah masuk sebagai Admin, buka Manajemen Akun untuk membuat akun Pemilik pertama, lalu buat akun Admin atau Karyawan lain. Admin menentukan sandi awal dan akun baru langsung aktif. Aplikasi tidak memakai tombol daftar publik atau email undangan.
 
-### Menyiapkan autentikasi Supabase
+File SQL berada di `supabase/migrations/`. Migrasi penting untuk alur akun, API bersama, transaksi Karyawan, dan akses QRIS antara lain:
 
-1. Jalankan SQL di `supabase/migrations/20261207150000_auth_owner_bootstrap_and_approval_matrix.sql` melalui SQL Editor Supabase.
-2. Jalankan SQL di `supabase/migrations/20261207160000_store_finance_data.sql` untuk menyambungkan pengeluaran, rekening, dan QRIS ke tabel keuangan yang sudah ada.
-3. Jalankan SQL di `supabase/migrations/20261208130000_admin_managed_account_invites.sql`, `supabase/migrations/20261209130000_admin_first_seed_and_owner_invite.sql`, dan `supabase/migrations/20261209140000_admin_created_accounts_active.sql` melalui SQL Editor Supabase.
-4. Di Authentication > Sign In / Providers, aktifkan Email dan matikan Allow new users to sign up sebelum membuat akun awal.
-5. Buat satu user Admin awal lewat Authentication → Users → Create new user. Profil tunggal yang sudah ada di project ini dinaikkan menjadi Admin oleh migrasi di langkah 3. Untuk project kosong, trigger memberi role Admin pada user pertama yang dibuat dari dashboard Supabase.
-6. Masuk sebagai Admin lalu buka Manajemen akun > Tambah akun. Buat Pemilik pertama, kemudian berikan email dan sandi awal. Akun yang dibuat Admin otomatis terkonfirmasi dan aktif.
-7. Isi `.env.local` dari `.env.example`, tambahkan `SUPABASE_SERVICE_ROLE_KEY` sebagai secret backend, lalu mulai ulang server. Jangan bagikan secret ini atau menambahkannya ke kode frontend.
+- `20261207160000_store_finance_data.sql`
+- `20261208120000_cloudflare_shared_api.sql`
+- `20261209130000_admin_first_seed_and_owner_invite.sql`
+- `20261209140000_admin_created_accounts_active.sql`
+- `20261209150000_add_transaction_employee_identity.sql`
+- `20261209160000_store_payment_settings_access.sql`
 
-### Deploy ke Cloudflare Pages
-
-Project Pages memakai `npm run build` sebagai build command dan `dist` sebagai direktori output. Folder `functions/api/v1` menyediakan endpoint API produksi.
-
-1. Jalankan SQL di `supabase/migrations/20261208120000_cloudflare_shared_api.sql`, `supabase/migrations/20261208130000_admin_managed_account_invites.sql`, `supabase/migrations/20261209130000_admin_first_seed_and_owner_invite.sql`, dan `supabase/migrations/20261209140000_admin_created_accounts_active.sql` melalui SQL Editor Supabase sebelum deployment.
-2. Hubungkan repositori GitHub ke Pages, lalu isi build command `npm run build` dan output directory `dist`.
-3. Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` sebagai environment variables untuk Production dan Preview. Isi nama serta nilai yang sama pada pengaturan Variables and Secrets Pages agar Functions dapat membacanya.
-4. Tambahkan `SUPABASE_SERVICE_ROLE_KEY` sebagai encrypted secret di Pages. Functions memakai secret ini untuk membuat akun aktif, membaca dan mengelola akun Auth, serta membatalkan pendaftaran lama. Jangan masukkan secret ini ke variabel `VITE_` atau ke kode frontend. Untuk pengembangan lokal, isi juga secret ini di `.env.local` agar manajemen akun bekerja.
-5. Tambahkan domain `*.pages.dev` project dan domain khusus (jika dipakai) ke daftar redirect URL Supabase Auth. Setel juga Site URL Supabase ke domain yang dipakai.
-6. Pastikan tabel `app_shared_store` sudah diinisialisasi. Pengembangan lokal dan Cloudflare sekarang memakai tabel Supabase yang sama. Data lama yang hanya tersisa di localStorage browser harus diekspor dan dipindahkan sebelum inisialisasi produksi; browser dengan alamat berbeda tidak berbagi localStorage.
-
-Jangan jalankan migrasi ini dengan `supabase db push` karena migration history project belum diselaraskan. Jalankan berkas SQL tersebut secara manual satu kali melalui SQL Editor.
-
-Project ini memiliki SQL lama yang dijalankan manual dan belum tercatat di migration history Supabase. Hindari `supabase db push` sampai riwayat migrasi lama diselaraskan; jalankan migrasi tambahan satu per satu.
-
-Satu akun Admin awal dibuat lewat Supabase. Setelah itu Admin membuat akun Pemilik, Admin, atau Karyawan melalui popup Manajemen akun dan menetapkan sandi awal. Akun baru langsung aktif tanpa email undangan atau persetujuan role.
-
-Untuk menghentikan server, tekan `Ctrl+C` pada terminal.
+Project Supabase yang dipakai saat ini memiliki migrasi lama yang diterapkan manual dan belum seluruhnya tercatat dalam migration history. Jangan jalankan `supabase db push` atau menjalankan semua file SQL secara berulang. Untuk project yang sudah ada, periksa skema dan migration history lalu terapkan hanya migrasi yang belum dijalankan. Migrasi `20261209150000` dan `20261209160000` sudah diterapkan pada project yang terhubung.
 
 ## Menggunakan dari perangkat lain di jaringan lokal
 
-Komputer yang menjalankan `npm run dev` bertindak sebagai server. Komputer itu harus tetap menyala, menjalankan server, dan terhubung ke jaringan yang sama dengan perangkat Karyawan.
+Komputer yang menjalankan aplikasi harus tetap menyala dan berada di jaringan yang sama dengan perangkat Karyawan. Untuk mengaksesnya melalui HTTPS:
 
-1. Cari alamat IP lokal komputer server, misalnya `192.168.1.10`.
-2. Buat sertifikat HTTPS untuk alamat IP tersebut:
+1. Cari alamat IP lokal komputer server.
+2. Buat sertifikat untuk alamat tersebut, misalnya:
 
    ```bash
    npm run setup-https -- 192.168.1.10
    ```
 
-3. Mulai server LAN dengan `npm run dev:https`.
-4. Buka `certs/lan-ca.crt` dan pasang sebagai sertifikat tepercaya di perangkat lain.
-5. Buka aplikasi dari perangkat tersebut melalui alamat IP server:
+3. Jalankan `npm run dev:https`.
+4. Pasang `certs/lan-ca.crt` sebagai sertifikat tepercaya pada perangkat lain.
+5. Buka `https://192.168.1.10:5173` dengan IP server yang sebenarnya.
 
-   ```text
-   https://192.168.1.10:5173
-   ```
+Jika IP berubah, buat sertifikat baru. Jangan bagikan `certs/lan-ca.key` atau `certs/server.key`.
 
-Ganti alamat contoh dengan IP komputer server yang sebenarnya. Jika IP lokal berubah, buat ulang sertifikat dengan IP yang baru. Jangan bagikan `certs/lan-ca.key` atau `certs/server.key`.
+## Deploy ke Cloudflare Pages
 
-## Akun demo
+Hubungkan repository GitHub ke Cloudflare Pages. Gunakan pengaturan build berikut:
 
-| Peran | Email | Kata sandi | PIN Admin |
-|---|---|---|---|
-| Pemilik | `pemilik@gmail.com` | `123456` | Tidak diperlukan |
-| Karyawan 1 | `karyawan_1@gmail.com` | `123456` | Tidak diperlukan |
-| Karyawan 2 | `karyawan_2@gmail.com` | `123456` | Tidak diperlukan |
-| Admin | `admin@demo.com` | `123456` | `123456` |
+| Pengaturan | Nilai |
+|---|---|
+| Build command | `npm run build` |
+| Build output directory | `dist` |
 
-## Data dan penyimpanan
+Tambahkan variabel berikut di pengaturan Pages untuk Production dan Preview:
 
-Produk, transaksi, dan data keuangan disimpan pada tabel Supabase masing-masing. Data bersama yang masih memakai format lama—misalnya permintaan penghapusan transaksi—disimpan di tabel `app_shared_store`; API Express lokal dan Pages Functions memakai RPC Supabase yang sama.
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` sebagai secret terenkripsi
+- `AI_SERVICE_URL` berisi alamat HTTPS FastAPI yang di-host terpisah
+- `AI_SERVICE_API_KEY` sebagai secret terenkripsi; nilainya harus sama dengan `SERVICE_API_KEY` di host FastAPI
 
-Sesi masuk, email yang diingat, OTP sementara, keranjang, dan isian formulir tetap berada di browser karena bersifat per perangkat atau sementara. Data bisnis dan akun aktif tidak bergantung pada `data/shared-store.json`.
+Pages Functions pada `functions/api/v1/[[path]].js` menangani API akun dan Asisten AI. Untuk Asisten AI, host `ai-service` sebagai layanan Python FastAPI yang dapat diakses melalui HTTPS. Atur `GROQ_API_KEY` dan `SERVICE_API_KEY` sebagai secret di host tersebut. Jangan menaruh `SUPABASE_SERVICE_ROLE_KEY`, `AI_SERVICE_API_KEY`, atau `GROQ_API_KEY` pada nama variabel berawalan `VITE_`.
 
-## Akses dan penghapusan
+Tambahkan domain Pages (`*.pages.dev`) dan domain khusus jika ada ke daftar redirect URL Supabase Auth, lalu sesuaikan Site URL Supabase. Pastikan migration Supabase yang dibutuhkan sudah diterapkan sebelum deploy.
 
-- Akun baru dibuat Admin dari dashboard dengan email yang otomatis terkonfirmasi.
-- Admin memberikan email dan sandi awal kepada pengguna secara langsung.
-- Karyawan hanya dapat mengajukan penghapusan pesanan miliknya sendiri. Permintaan tidak langsung menghapus transaksi.
-- Pemilik melihat rincian pesanan sebelum menyetujui penghapusan. Jika disetujui, transaksi dihapus dari data bersama dan laporan ikut diperbarui.
-- Perubahan email dan kata sandi mengikuti alur permintaan persetujuan sesuai peran akun.
+## Data yang disimpan
+
+- Akun dan role: Supabase Auth dan `public.profiles`.
+- Produk: `public.katalog_produk`.
+- Pesanan: `public.transaksi`, termasuk email Karyawan agar riwayat bisa difilter per akun.
+- Pengaturan QRIS dan rekening: `public.pengaturan_toko`.
+- Pengeluaran: `public.pengeluaran`.
+- Data bersama lama, seperti permintaan hapus pesanan: `public.app_shared_store`.
+- Sesi login, keranjang, dan isian sementara: browser.
 
 ## Build
-
-Untuk membuat berkas produksi:
 
 ```bash
 npm run build
 ```
 
-Hasil build tersedia di folder `dist`.
+Vite menaruh hasil build di folder `dist`.
 
 ## Struktur proyek
 
 ```text
-├── index.html                 # Satu entry HTML aplikasi
-├── src/main.jsx                # Mount React
-├── src/App.jsx                 # Pemilih halaman lewat hash route
-├── src/pages/                  # Halaman login, Pemilik, Karyawan, dan Admin
-├── auth.js                     # Verifikasi kata sandi dan PIN
-├── data-sync.js                # Sinkronisasi browser dengan API
-├── api-server.js               # API Express untuk pengembangan lokal
-├── functions/api/v1/           # API Cloudflare Pages Functions
-├── supabase/migrations/        # Skema Auth, keuangan, dan API Cloudflare
-├── app.css                     # Gaya dashboard
-├── src/login-tailwind.css      # Utility Tailwind untuk login (tanpa Preflight global)
-└── vite.config.js              # Konfigurasi Vite dan HTTPS lokal
+src/pages/                  Halaman login, Pemilik, Karyawan, dan Admin
+src/services/               Integrasi Supabase dan penyimpanan data
+api-server.js               API Express untuk pengembangan lokal
+functions/api/v1/           API Cloudflare Pages Functions
+supabase/migrations/        Perubahan skema dan policy database
+data-sync.js                Sinkronisasi data bersama di browser
+auth.js                     Verifikasi PIN Admin dan utilitas akun lama
+vite.config.js              Konfigurasi Vite dan HTTPS lokal
 ```
-
-### Tombol
-
-Gunakan komponen bersama `src/components/shared/Button.jsx` untuk tombol React. Atur nama dan tampilan lewat prop, misalnya `<Button name="simpan_button" variant="primary">Simpan</Button>`. Varian yang tersedia: `primary`, `secondary`, `danger`, dan `neutral`.
-
-## Catatan keamanan
-
-Aplikasi ini ditujukan untuk prototipe dan penggunaan dalam jaringan tepercaya. API lokal belum memiliki autentikasi server-side atau kontrol akses produksi. Jangan mengekspos port API ke internet atau menggunakan data sensitif sebelum menambahkan autentikasi, otorisasi server, dan database yang sesuai.
