@@ -16,6 +16,9 @@ Aplikasi kasir berbasis React dan Vite. Supabase menyimpan akun, katalog, pesana
 - Melihat ringkasan penjualan dan laporan keuangan.
 - Mengelola katalog, pengeluaran, QRIS, rekening, dan akun Karyawan.
 - Meninjau permintaan penghapusan pesanan.
+- Menggunakan Asisten AI dalam satu obrolan untuk bertanya tentang usaha, melihat ringkasan, memprediksi penjualan, dan mengaudit stok ayam. Prediksi ditampilkan sebagai kalimat dengan ringkasan total dan rincian per hari.
+- Melihat riwayat obrolan Asisten AI yang tersimpan di Supabase.
+- Mendapat notifikasi yang menyebut nama produk saat produk ditambahkan atau dihapus.
 
 ### Admin
 
