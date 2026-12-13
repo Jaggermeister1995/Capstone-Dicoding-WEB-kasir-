@@ -1141,11 +1141,16 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 }
 
 .ai-page { display: grid; gap: 18px; }
-.ai-page-heading { align-items: end; }
-.ai-page-heading > div p { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.ai-page-heading {
+  display: flex; justify-content: space-between; align-items: end; gap: 24px;
+  margin-bottom: 2px; padding-bottom: 17px; border-bottom: 1px solid var(--line);
+}
+.ai-page-heading h1 { margin: 0; color: var(--text); font-size: 28px; line-height: 1.2; letter-spacing: -.03em; }
+.ai-page-heading > div p { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .ai-period-field, .ai-form-stack label, .ai-chat-form label {
   display: grid; gap: 6px; color: var(--text); font-size: 12px; font-weight: 700;
 }
+.ai-period-field { width: min(100%, 220px); flex: 0 0 220px; }
 .ai-period-field select, .ai-form-stack input, .ai-form-stack select, .ai-chat-form textarea {
   width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid var(--line);
   border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 13px;
@@ -1192,8 +1197,9 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
   .ai-tools-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
-  .ai-page-heading { align-items: stretch; }
-  .ai-period-field { width: 100%; }
+  .ai-page-heading { flex-direction: column; align-items: stretch; gap: 14px; }
+  .ai-page-heading h1 { font-size: 25px; }
+  .ai-period-field { width: 100%; flex-basis: auto; }
   .ai-panel-body, .ai-chat-form { padding-right: 14px; padding-left: 14px; }
   .ai-chat-log { padding-right: 14px; padding-left: 14px; }
   .ai-stock-fields { grid-template-columns: 1fr; }
