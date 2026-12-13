@@ -1141,9 +1141,6 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 }
 
 .ai-page { display: grid; gap: 16px; }
-.ai-page-heading { margin-bottom: 0; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-.ai-page-heading h1 { margin: 0; color: var(--text); font-size: 28px; line-height: 1.2; letter-spacing: -.03em; }
-.ai-page-heading > div p { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .ai-chat-shell { display: flex; width: calc(100% - 50px); height: min(760px, calc(100vh - 245px)); min-height: 500px; margin-inline: auto; flex-direction: column; border: 1px solid #e5dcd7; border-radius: 16px; box-shadow: 0 10px 28px rgba(70, 40, 40, .09); }
 .ai-chat-heading { flex: 0 0 auto; }
 .ai-chat-heading .owner-outline-btn { min-height: 38px; padding: 0 12px; white-space: nowrap; }
@@ -1192,7 +1189,6 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 .ai-chat-shell button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 3px; }
 
 @media (max-width: 600px) {
-  .ai-page-heading h1 { font-size: 25px; }
   .ai-chat-shell { height: calc(100dvh - 215px); min-height: 470px; }
   .ai-chat-heading { align-items: flex-start; padding: 14px; }
   .ai-chat-heading h2 { font-size: 16px; }

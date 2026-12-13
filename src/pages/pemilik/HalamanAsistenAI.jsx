@@ -208,13 +208,6 @@ export default function HalamanAsistenAI() {
 
   return (
     <main className="dashboard-content ai-page">
-      <header className="dashboard-heading ai-page-heading">
-        <div>
-          <h1>Asisten AI</h1>
-          <p>Tanya penjualan, buat ringkasan, prediksi, atau audit stok dalam satu obrolan.</p>
-        </div>
-      </header>
-
       <section className="owner-panel ai-chat-shell" aria-label="Obrolan Asisten AI">
         <header className="owner-panel-heading ai-chat-heading">
           <div><h2>Obrolan usaha</h2><p>Jawaban menggunakan data transaksi dan katalog di Supabase.</p></div>
