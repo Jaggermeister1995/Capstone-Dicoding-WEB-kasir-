@@ -94,9 +94,7 @@ export default function HalamanAsistenAI() {
   const [messages, setMessages] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState("");
-  const [period, setPeriod] = useState("all");
   const [question, setQuestion] = useState("");
-  const [days, setDays] = useState("7");
   const [busy, setBusy] = useState(false);
   const [stockDate, setStockDate] = useState(localDateKey);
   const [stockStart, setStockStart] = useState("");
@@ -149,29 +147,42 @@ export default function HalamanAsistenAI() {
     const cleanQuestion = question.trim();
     if (!cleanQuestion || busy) return;
     setQuestion("");
+    const normalized = cleanQuestion.toLocaleLowerCase("id-ID");
+    const summaryIntent = /\b(ringkasan|ringkas|rangkum)\b/.test(normalized);
+    const forecastIntent = /\b(prediksi|prediksikan|ramalkan|perkiraan)\b/.test(normalized);
+    const stockIntent = /\b(audit|rekonsiliasi|periksa|cek)\s+(stok|persediaan)\b/.test(normalized);
+
+    if (stockIntent) {
+      startReconciliation(cleanQuestion);
+      return;
+    }
+    if (forecastIntent) {
+      const requestedDays = Number(normalized.match(/\b(7|14|30)\s*hari\b/)?.[1]) || 7;
+      void runConversation(cleanQuestion, () => predictAiSales(requestedDays), (result) => ({
+        kind: "forecast", text: "Berikut perkiraan penjualan berdasarkan data sebelumnya.", result, saved: true,
+      }));
+      return;
+    }
+
+    const period = /\b(kemarin|hari sebelumnya)\b/.test(normalized) ? "previous_day"
+      : /\b(hari ini|hari terakhir)\b/.test(normalized) ? "latest_day"
+        : /\b(minggu ini|seminggu|7 hari terakhir)\b/.test(normalized) ? "last_7_days" : "all";
+    if (summaryIntent) {
+      void runConversation(cleanQuestion, () => generateAiInsights(period), (result) => ({
+        kind: "insight", text: result.insight?.summary || "Ringkasan selesai dibuat.", result, source: result.source, saved: true,
+      }));
+      return;
+    }
     void runConversation(cleanQuestion, () => askAi(cleanQuestion, period), (result) => ({
       kind: "answer", text: result.answer || "Belum ada jawaban.", source: result.source, followUps: result.follow_ups || [], saved: true,
     }));
   }
 
-  function createSummary() {
-    const periodLabel = PERIODS.find(([key]) => key === period)?.[1] || "Semua data";
-    void runConversation(`Buat ringkasan penjualan · ${periodLabel}`, () => generateAiInsights(period), (result) => ({
-      kind: "insight", text: result.insight?.summary || "Ringkasan selesai dibuat.", result, source: result.source, saved: true,
-    }));
-  }
-
-  function createForecast() {
-    void runConversation(`Prediksi penjualan · ${days} hari ke depan`, () => predictAiSales(Number(days)), (result) => ({
-      kind: "forecast", text: "Berikut perkiraan penjualan berdasarkan data sebelumnya.", result, saved: true,
-    }));
-  }
-
-  function startReconciliation() {
+  function startReconciliation(userText = "Aku ingin mengaudit stok ayam.") {
     if (busy) return;
     setHistoryError("");
     setMessages((current) => [...current,
-      { id: makeId(), role: "user", text: "Aku ingin mengaudit stok ayam." },
+      { id: makeId(), role: "user", text: userText },
       { id: makeId(), role: "assistant", kind: "reconcile-form", text: "Masukkan jumlah stok untuk dibandingkan dengan porsi terjual." },
     ]);
   }
@@ -221,7 +232,7 @@ export default function HalamanAsistenAI() {
           {!historyLoading && messages.length === 0 && <article className="ai-chat-bubble ai-chat-bubble--assistant ai-chat-welcome">
             <b>Asisten</b>
             <p>Halo! Aku bisa membantu membaca penjualan, membuat ringkasan, memprediksi omzet, atau memeriksa stok ayam.</p>
-            <small>Mulai dengan menulis pertanyaan atau pilih tindakan di bawah.</small>
+            <small>Coba ketik “buat ringkasan”, “prediksi 14 hari”, atau “audit stok ayam”.</small>
           </article>}
           {messages.map((message) => (
             <article className={`ai-chat-bubble ai-chat-bubble--${message.role}${message.kind === "error" ? " is-error" : ""}`} key={message.id}>
@@ -248,29 +259,9 @@ export default function HalamanAsistenAI() {
           {historyError && <p className="ai-chat-error" role="alert">{historyError}</p>}
         </div>
 
-        <div className="ai-chat-actions" aria-label="Tindakan Asisten AI">
-          <div className="ai-chat-selects">
-            <label>Periode
-              <select value={period} onChange={(event) => setPeriod(event.target.value)} disabled={busy}>
-                {PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <label>Prediksi
-              <select value={days} onChange={(event) => setDays(event.target.value)} disabled={busy}>
-                {[7, 14, 30].map((value) => <option key={value} value={value}>{value} hari</option>)}
-              </select>
-            </label>
-          </div>
-          <div className="ai-chat-quick-actions">
-            <button type="button" onClick={createSummary} disabled={busy}>Ringkasan penjualan</button>
-            <button type="button" onClick={createForecast} disabled={busy}>Prediksi omzet</button>
-            <button type="button" onClick={startReconciliation} disabled={busy}>Audit stok ayam</button>
-          </div>
-        </div>
-
         <form className="ai-chat-composer" onSubmit={submitQuestion}>
           <label className="ai-visually-hidden" htmlFor="aiQuestion">Tulis pertanyaan tentang usaha</label>
-          <textarea id="aiQuestion" rows="2" maxLength="500" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Tulis pertanyaan tentang penjualan…" required />
+          <textarea id="aiQuestion" rows="2" maxLength="500" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Tanya penjualan, ketik ringkasan, prediksi, atau audit stok…" required />
           <div className="ai-composer-footer">
             <small>{question.length}/500</small>
             <button className="owner-primary-btn" type="submit" disabled={busy || !question.trim()}>

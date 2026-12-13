@@ -1141,7 +1141,7 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 }
 
 .ai-page { display: grid; gap: 16px; }
-.ai-chat-shell { display: flex; width: calc(100% - 50px); height: min(760px, calc(100vh - 245px)); min-height: 500px; margin-inline: auto; flex-direction: column; border: 1px solid #e5dcd7; border-radius: 16px; box-shadow: 0 10px 28px rgba(70, 40, 40, .09); }
+.ai-chat-shell { display: flex; width: calc(100% - 50px); height: min(780px, calc(100vh - 225px)); min-height: 520px; margin-inline: auto; flex-direction: column; border: 1px solid #e5dcd7; border-radius: 16px; box-shadow: 0 10px 28px rgba(70, 40, 40, .09); }
 .ai-chat-heading { flex: 0 0 auto; }
 .ai-chat-heading .owner-outline-btn { min-height: 38px; padding: 0 12px; white-space: nowrap; }
 .ai-chat-log { display: flex; min-height: 180px; flex: 1 1 auto; flex-direction: column; gap: 13px; overflow: auto; padding: 20px; background: #f7f4f1; }
@@ -1166,22 +1166,15 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 .ai-chat-metric { display: flex; justify-content: space-between; gap: 16px; padding-top: 9px; border-top: 1px solid var(--line); }
 .ai-pending { color: var(--muted); }
 .ai-inline-form { display: grid; gap: 10px; min-width: min(100%, 360px); margin-top: 4px; }
-.ai-inline-form label, .ai-chat-selects label { display: grid; gap: 5px; color: var(--text); font-size: 11px; font-weight: 700; }
+.ai-inline-form label { display: grid; gap: 5px; color: var(--text); font-size: 11px; font-weight: 700; }
 .ai-inline-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.ai-inline-form input, .ai-chat-selects select { width: 100%; min-height: 38px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 12px; }
+.ai-inline-form input { width: 100%; min-height: 38px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 12px; }
 .ai-inline-form > small { color: var(--muted); font-size: 11px; line-height: 1.4; }
 .ai-inline-form .owner-primary-btn { justify-self: start; min-height: 38px; padding: 0 13px; }
 .ai-chat-error { align-self: center; padding: 9px 12px; border: 1px solid #e8c5c2; border-radius: 8px; background: #fff5f3; color: #7d2926; font-size: 12px; }
-.ai-chat-actions { display: grid; gap: 11px; padding: 13px 18px; border-top: 1px solid var(--line); }
-.ai-chat-selects { display: flex; flex-wrap: wrap; gap: 10px; }
-.ai-chat-selects label { width: min(150px, calc(50% - 5px)); }
-.ai-chat-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ai-chat-quick-actions button { min-height: 34px; padding: 0 12px; border: 1px solid #e6d5d2; border-radius: 18px; background: #fff; color: var(--maroon); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
-.ai-chat-quick-actions button:hover:not(:disabled) { border-color: var(--maroon); background: #fbf5f4; }
-.ai-chat-quick-actions button:disabled { cursor: not-allowed; opacity: .55; }
 .ai-chat-composer { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
 .ai-chat-composer textarea { width: 100%; min-height: 58px; max-height: 150px; resize: vertical; padding: 11px 12px; border: 1px solid #e4dcd8; border-radius: 10px; background: #fff; color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; }
-.ai-chat-composer textarea:focus-visible, .ai-inline-form input:focus-visible, .ai-chat-selects select:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+.ai-chat-composer textarea:focus-visible, .ai-inline-form input:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
 .ai-composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ai-composer-footer small { color: var(--muted); font-size: 11px; }
 .ai-composer-footer .owner-primary-btn { min-height: 38px; padding: 0 18px; }
@@ -1189,16 +1182,13 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 .ai-chat-shell button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 3px; }
 
 @media (max-width: 600px) {
-  .ai-chat-shell { height: calc(100dvh - 215px); min-height: 470px; }
+  .ai-chat-shell { height: calc(100dvh - 195px); min-height: 490px; }
   .ai-chat-heading { align-items: flex-start; padding: 14px; }
   .ai-chat-heading h2 { font-size: 16px; }
   .ai-chat-heading p { max-width: 230px; line-height: 1.45; }
   .ai-chat-heading .owner-outline-btn { min-height: 34px; padding: 0 9px; font-size: 11px; }
   .ai-chat-log { padding: 14px 11px; }
   .ai-chat-bubble { max-width: 90%; padding: 10px 12px; }
-  .ai-chat-actions { gap: 9px; padding: 11px 12px; }
-  .ai-chat-quick-actions { gap: 6px; }
-  .ai-chat-quick-actions button { min-height: 32px; padding: 0 9px; font-size: 11px; }
   .ai-chat-composer { padding: 10px 12px 13px; }
   .ai-inline-fields { grid-template-columns: 1fr; }
   .ai-chat-forecast p { gap: 8px; font-size: 12px; }
