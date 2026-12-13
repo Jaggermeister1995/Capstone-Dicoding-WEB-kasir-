@@ -14,11 +14,41 @@ const PERIODS = [
   ["all", "Semua data"],
 ];
 const rupiah = (value) => "Rp" + Math.round(Number(value) || 0).toLocaleString("id-ID");
+const numberId = (value) => Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const localDateKey = () => {
   const date = new Date();
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 };
 const makeId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+
+function forecastNarrative(result) {
+  const predictions = Array.isArray(result.prediksi) ? result.prediksi : [];
+  if (!predictions.length) return ["Prediksi belum tersedia karena data historis belum cukup."];
+
+  const totalRevenue = predictions.reduce((sum, day) => sum + (Number(day.prediksi_omzet) || 0), 0);
+  const totalPortions = predictions.reduce((sum, day) => sum + (Number(day.prediksi_porsi) || 0), 0);
+  const historyDays = Number(result.data_historis_hari) || 0;
+  const sentences = [
+    `Berdasarkan ${historyDays} hari data historis, omzet selama ${predictions.length} hari ke depan diperkirakan sekitar ${rupiah(totalRevenue)} dengan total ${numberId(totalPortions)} porsi.`,
+    `Rata-rata per hari diperkirakan mencapai ${rupiah(totalRevenue / predictions.length)} dan sekitar ${numberId(totalPortions / predictions.length)} porsi.`,
+  ];
+
+  if (predictions.length <= 7) {
+    predictions.forEach((day) => {
+      const parsedDate = new Date(`${String(day.tanggal || "").slice(0, 10)}T00:00:00`);
+      const date = Number.isNaN(parsedDate.getTime())
+        ? day.tanggal
+        : parsedDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+      sentences.push(`Pada ${date}, omzet diperkirakan ${rupiah(day.prediksi_omzet)} dengan sekitar ${numberId(day.prediksi_porsi)} porsi.`);
+    });
+  } else {
+    const highest = predictions.reduce((best, day) => Number(day.prediksi_omzet) > Number(best.prediksi_omzet) ? day : best);
+    const lowest = predictions.reduce((best, day) => Number(day.prediksi_omzet) < Number(best.prediksi_omzet) ? day : best);
+    sentences.push(`Perkiraan omzet tertinggi jatuh pada ${highest.tanggal}, sekitar ${rupiah(highest.prediksi_omzet)}.`);
+    sentences.push(`Perkiraan omzet terendah jatuh pada ${lowest.tanggal}, sekitar ${rupiah(lowest.prediksi_omzet)}.`);
+  }
+  return sentences;
+}
 
 function historyPrompt(item) {
   const request = item.request || {};
@@ -70,14 +100,9 @@ function AssistantResult({ message }) {
       </div>}
     </>
   );
-  if (message.kind === "forecast") return (
-    <>
-      <p>{result.data_historis_hari || 0} hari data historis · {result.metode || "pola transaksi"}</p>
-      <div className="ai-chat-forecast">{result.prediksi?.slice(0, 7).map((item) => <p key={item.tanggal}>
-        <b>{item.tanggal}</b><span>{rupiah(item.prediksi_omzet)} · {item.prediksi_porsi} porsi</span>
-      </p>)}</div>
-    </>
-  );
+  if (message.kind === "forecast") return <div className="ai-chat-forecast">
+    {forecastNarrative(result).map((sentence, index) => <p key={`${index}-${sentence}`}>{sentence}</p>)}
+  </div>;
   if (message.kind === "reconcile") return (
     <>
       <p>{message.text}</p>
@@ -157,7 +182,7 @@ export default function HalamanAsistenAI() {
       return;
     }
     if (forecastIntent) {
-      const requestedDays = Number(normalized.match(/\b(7|14|30)\s*hari\b/)?.[1]) || 7;
+      const requestedDays = Math.min(30, Math.max(1, Number(normalized.match(/\b(\d{1,2})\s*hari\b/)?.[1]) || 7));
       void runConversation(cleanQuestion, () => predictAiSales(requestedDays), (result) => ({
         kind: "forecast", text: "Berikut perkiraan penjualan berdasarkan data sebelumnya.", result, saved: true,
       }));

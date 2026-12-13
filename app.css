@@ -1160,9 +1160,9 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 .ai-chat-bubble > small { display: block; }
 .ai-chat-list { margin: 0; padding-left: 19px; color: var(--muted); }
 .ai-chat-recommendations, .ai-chat-forecast { display: grid; gap: 7px; margin-top: 4px; }
-.ai-chat-recommendations p, .ai-chat-forecast p { display: flex; justify-content: space-between; gap: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ai-chat-recommendations p, .ai-chat-forecast p { padding-top: 8px; border-top: 1px solid var(--line); }
 .ai-chat-recommendations p { display: grid; gap: 2px; }
-.ai-chat-recommendations span, .ai-chat-forecast span { color: var(--muted); }
+.ai-chat-recommendations span { color: var(--muted); }
 .ai-chat-metric { display: flex; justify-content: space-between; gap: 16px; padding-top: 9px; border-top: 1px solid var(--line); }
 .ai-pending { color: var(--muted); }
 .ai-inline-form { display: grid; gap: 10px; min-width: min(100%, 360px); margin-top: 4px; }
@@ -1191,5 +1191,5 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
   .ai-chat-bubble { max-width: 90%; padding: 10px 12px; }
   .ai-chat-composer { padding: 10px 12px 13px; }
   .ai-inline-fields { grid-template-columns: 1fr; }
-  .ai-chat-forecast p { gap: 8px; font-size: 12px; }
+  .ai-chat-forecast p { font-size: 12px; }
 }
