@@ -88,7 +88,9 @@ Jika IP berubah, buat sertifikat baru. Jangan bagikan `certs/lan-ca.key` atau `c
 
 ## Deploy ke Cloudflare Pages
 
-Hubungkan repository GitHub ke Cloudflare Pages. Gunakan pengaturan build berikut:
+Aplikasi sudah terhubung ke Cloudflare Pages melalui GitHub dan tersedia di [capstone-dicoding-web-kasir.pages.dev](https://capstone-dicoding-web-kasir.pages.dev). Push ke branch `main` akan memicu deployment produksi baru.
+
+Jika menyiapkan ulang project Pages, gunakan pengaturan build berikut:
 
 | Pengaturan | Nilai |
 |---|---|
