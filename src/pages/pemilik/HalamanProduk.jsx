@@ -90,7 +90,7 @@ export default function ProductPage() {
       setProducts(nextProducts);
       setSelectedIds(new Set());
       setEditor({ open: false, product: null });
-      notify(existing ? "Perubahan produk berhasil disimpan di Supabase." : "Produk berhasil ditambahkan ke Supabase.");
+      notify(existing ? "Perubahan produk berhasil disimpan di Supabase." : `${savedProduct.name} sudah ditambah`);
     } catch (error) {
       notify(`Produk belum tersimpan: ${error.message}`);
     }
@@ -106,7 +106,7 @@ export default function ProductPage() {
       await persistProducts(nextProducts);
       setProducts(nextProducts);
       setSelectedIds(new Set());
-      notify(selectedProducts.length === 1 ? `Produk ${selectedProducts[0].name} dihapus dari Supabase.` : `${selectedProducts.length} produk dihapus dari Supabase.`);
+      notify(`${selectedProducts.map((product) => product.name).join(", ")} sudah dihapus`);
     } catch (error) {
       notify(`Produk belum terhapus: ${error.message}`);
     }
