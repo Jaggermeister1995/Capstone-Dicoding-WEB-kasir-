@@ -130,7 +130,7 @@ src/services/               Integrasi Supabase dan penyimpanan data
 api-server.js               API Express untuk pengembangan lokal
 functions/api/v1/           API Cloudflare Pages Functions
 supabase/migrations/        Perubahan skema dan policy database
-data-sync.js                Sinkronisasi data bersama di browser
-auth.js                     Verifikasi PIN Admin dan utilitas akun lama
+public/data-sync.js         Sinkronisasi data bersama di browser
+public/auth.js              Verifikasi PIN Admin dan utilitas akun lama
 vite.config.js              Konfigurasi Vite dan HTTPS lokal
 ```
