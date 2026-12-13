@@ -1,6 +1,8 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PIN_PATTERN = /^\d{6}$/;
 const DEFAULT_ADMIN_PIN = "123456";
+const PIN_HASH_ITERATIONS = 100000;
+const LEGACY_PIN_HASH_ITERATIONS = 120000;
 
 function buildAccountLog({ field, label, oldValue = "", newValue = "", detail = "", actor = "", source = "", at }) {
   return {
@@ -449,7 +451,7 @@ export async function updateManagedAccount({ client, url, secret, actorProfile, 
   return { status: 200, payload: { ok: true, name, email: nextEmail } };
 }
 
-async function derivePinHash(pin, saltBytes) {
+async function derivePinHash(pin, saltBytes, iterations = PIN_HASH_ITERATIONS) {
   const key = await globalThis.crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(pin),
@@ -458,7 +460,7 @@ async function derivePinHash(pin, saltBytes) {
     ["deriveBits"],
   );
   const bits = await globalThis.crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: saltBytes, iterations: 120000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
     key,
     256,
   );
@@ -475,13 +477,14 @@ function sameText(first, second) {
 async function checkStoredAdminPin(user, pin) {
   const record = user?.app_metadata?.admin_pin_record;
   if (record?.salt && record?.hash) {
-    const actualHash = await derivePinHash(pin, fromBase64(record.salt));
+    const iterations = Number(record.iterations) || LEGACY_PIN_HASH_ITERATIONS;
+    const actualHash = await derivePinHash(pin, fromBase64(record.salt), iterations);
     return sameText(actualHash, String(record.hash));
   }
   return sameText(pin, DEFAULT_ADMIN_PIN);
 }
 
-export async function verifyAdminPin({ client, actorUser, actorProfile, body }) {
+export async function verifyAdminPin({ client, actorUser, actorProfile, body, allowLegacyIterations = true }) {
   if (actorProfile.role !== "admin") {
     return { status: 403, payload: { error: "Hanya Admin yang dapat memverifikasi PIN admin." } };
   }
@@ -492,6 +495,14 @@ export async function verifyAdminPin({ client, actorUser, actorProfile, body }) 
   const { data, error } = await client.auth.admin.getUserById(actorUser.id);
   if (error || !data?.user) {
     return { status: 404, payload: { error: "Akun Admin tidak ditemukan di Supabase." } };
+  }
+  const pinRecord = data.user.app_metadata?.admin_pin_record;
+  const storedIterations = Number(pinRecord?.iterations) || LEGACY_PIN_HASH_ITERATIONS;
+  if (!allowLegacyIterations && pinRecord?.salt && pinRecord?.hash && storedIterations > PIN_HASH_ITERATIONS) {
+    return {
+      status: 409,
+      payload: { error: "PIN Admin memakai format lama. Masuk ke dashboard Admin dari aplikasi lokal, ubah PIN di Pengaturan Admin, lalu deploy ulang." },
+    };
   }
   const valid = await checkStoredAdminPin(data.user, pin);
   if (!valid) {
@@ -526,7 +537,7 @@ export async function updateAdminPin({ client, actorUser, actorProfile, body }) 
   const hash = await derivePinHash(newPin, salt);
   const nextMetadata = {
     ...(data.user.app_metadata || {}),
-    admin_pin_record: { salt: toBase64(salt), hash, updatedAt: nowIso },
+    admin_pin_record: { salt: toBase64(salt), hash, iterations: PIN_HASH_ITERATIONS, updatedAt: nowIso },
     account_logs: appendAccountLogs(data.user.app_metadata?.account_logs, [
       buildAccountLog({
         field: "pin",

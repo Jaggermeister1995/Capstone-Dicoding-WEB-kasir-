@@ -491,6 +491,7 @@ export async function onRequest(context) {
         actorUser: auth.user,
         actorProfile: auth.profile,
         body,
+        allowLegacyIterations: false,
       });
       return json(result.payload, result.status);
     }
