@@ -154,7 +154,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       await refresh();
       setInviteDraft({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
       setInviteOpen(false);
-      onToast(`Akun ${inviteDraft.email.trim().toLowerCase()} dibuat dan langsung aktif.`);
+      onToast("Akun telah dibuat");
     } catch (error) {
       setInviteError(error.message || "Akun belum dapat dibuat.");
     } finally {
