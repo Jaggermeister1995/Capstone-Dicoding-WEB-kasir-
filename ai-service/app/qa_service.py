@@ -16,12 +16,29 @@ from .sources import SalesRepository
 log = logging.getLogger("ai_insight.qa")
 
 
+def _stock_amount(item: dict) -> float:
+    try:
+        return max(0.0, float(item.get("stock", 0) or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _catalog_answer(question: str, catalog: list[dict]) -> tuple[str, list[str]]:
     active = [item for item in catalog if not item.get("frozen")]
     if not active:
         return "Belum ada menu aktif di katalog Supabase.", ["Menu apa saja yang sedang dibekukan?"]
 
     query = question.casefold()
+    if any(word in query for word in ("stok", "persediaan", "masih ada", "tersisa")):
+        available = [item for item in active if _stock_amount(item) > 0]
+        if any(word in query for word in ("habis", "kosong")):
+            available = [item for item in active if _stock_amount(item) <= 0]
+        if not available:
+            message = "Tidak ada menu aktif dengan stok tersisa." if "habis" not in query else "Tidak ada menu aktif yang stoknya habis."
+            return message, ["Mau melihat seluruh daftar menu aktif?"]
+        detail = ", ".join(f"{item.get('name', 'Menu')} ({_stock_amount(item):g} {item.get('unit') or 'unit'})" for item in available)
+        return f"Menu aktif yang masih ada stok: {detail}.", ["Mau tahu stok salah satu menu secara lebih rinci?"]
+
     matches = [item for item in active if str(item.get("name", "")).casefold() in query]
     if matches:
         item = max(matches, key=lambda row: len(str(row.get("name", ""))))
