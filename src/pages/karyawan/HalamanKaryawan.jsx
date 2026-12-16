@@ -12,7 +12,7 @@ import { fetchStorePaymentSettings } from "../../services/supabaseStoreFinance.j
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { saveSalesTransaction } from "../../services/supabaseSales.js";
-import { reportServiceError } from "../../services/serviceErrors.js";
+import { reportAppError, reportErrorNotification, reportServiceError } from "../../services/serviceErrors.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const PRICE_KEYS = { GoFood: "priceGoFood", GrabFood: "priceGrabFood", ShopeeFood: "priceShopeeFood" };
@@ -60,6 +60,7 @@ function ownsTransaction(transaction, session) {
 }
 
 function notify(setToast, message) {
+  reportErrorNotification(message);
   setToast(message);
 }
 
@@ -293,6 +294,7 @@ export default function HalamanKaryawan() {
         setPayment((current) => ({ ...current, open: false, view: "payment" }));
       }, 2800);
     } catch (error) {
+      reportAppError(error.message || "Pesanan belum tersimpan. Periksa koneksi ke server kasir lalu coba lagi.");
       setPayment((current) => ({ ...current, submitting: false, error: error.message || "Pesanan belum tersimpan. Periksa koneksi ke server kasir lalu coba lagi." }));
     }
   }
@@ -343,6 +345,7 @@ export default function HalamanKaryawan() {
       setDeleteRequestOpen(false);
       notify(setToast, `Permintaan hapus untuk ${requestable.length} pesanan dikirim. Tunggu persetujuan Pemilik.`);
     } catch (error) {
+      reportAppError(error.message || "Permintaan belum tersimpan. Coba lagi.");
       localStorage.setItem(TRANSACTION_DELETE_REQUESTS_KEY, JSON.stringify(previous));
       setDeleteRequests(previous);
       notify(setToast, error.message || "Permintaan belum tersimpan. Coba lagi.");

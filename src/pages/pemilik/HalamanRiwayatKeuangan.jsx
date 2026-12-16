@@ -8,7 +8,7 @@ import SaveButton from "../../components/shared/ButtonSave.jsx";
 import Tabel, { BarisRiwayatPemilik } from "../../components/shared/Tabel.jsx";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { deleteOperatingExpenses, fetchStoreFinance, insertOperatingExpense, migrateLegacyStoreFinance, saveStorePaymentSettings } from "../../services/supabaseStoreFinance.js";
-import { reportServiceError } from "../../services/serviceErrors.js";
+import { reportAppError, reportServiceError } from "../../services/serviceErrors.js";
 
 const EXPENSES_KEY = "webkasir_expenses";
 const QRIS_KEY = "webkasir_qris";
@@ -256,7 +256,7 @@ export default function HalamanRiwayatKeuangan() {
       setSelectedExpenseIds(new Set());
       notify(`${ids.length} pengeluaran dihapus.`);
       setError("");
-    } catch (financeError) { setError(financeError.message || "Pengeluaran belum dapat dihapus."); }
+    } catch (financeError) { reportAppError(financeError.message || "Pengeluaran belum dapat dihapus."); setError(financeError.message || "Pengeluaran belum dapat dihapus."); }
   }
 
   function openExpenseDialog() {
@@ -279,7 +279,7 @@ export default function HalamanRiwayatKeuangan() {
       setDialog(null);
       setError("");
       notify("Pengeluaran berhasil dicatat.");
-    } catch (financeError) { setError(financeError.message || "Pengeluaran belum dapat disimpan."); }
+    } catch (financeError) { reportAppError(financeError.message || "Pengeluaran belum dapat disimpan."); setError(financeError.message || "Pengeluaran belum dapat disimpan."); }
   }
 
   function openAccountDialog() {
@@ -301,7 +301,7 @@ export default function HalamanRiwayatKeuangan() {
       setDialog(null);
       setError("");
       notify("Informasi rekening berhasil disimpan.");
-    } catch (financeError) { setError(financeError.message || "Informasi rekening belum dapat disimpan."); }
+    } catch (financeError) { reportAppError(financeError.message || "Informasi rekening belum dapat disimpan."); setError(financeError.message || "Informasi rekening belum dapat disimpan."); }
   }
 
   async function chooseQris(event) {
@@ -316,6 +316,7 @@ export default function HalamanRiwayatKeuangan() {
       setQrisDraft(await compressImage(file));
       setError("");
     } catch (imageError) {
+      reportAppError(imageError.message || "Gambar QRIS tidak dapat diproses.");
       setError(imageError.message || "Gambar QRIS tidak dapat diproses.");
     }
   }
@@ -328,7 +329,7 @@ export default function HalamanRiwayatKeuangan() {
       setDialog(null);
       setError("");
       notify("Gambar QRIS berhasil diperbarui.");
-    } catch (financeError) { setError(financeError.message || "Gambar QRIS belum dapat disimpan."); }
+    } catch (financeError) { reportAppError(financeError.message || "Gambar QRIS belum dapat disimpan."); setError(financeError.message || "Gambar QRIS belum dapat disimpan."); }
   }
 
   function openQrisDialog(mode) {

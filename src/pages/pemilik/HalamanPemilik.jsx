@@ -8,7 +8,7 @@ import AccountSettings from "../AccountSettings.jsx";
 import { loadAuthRuntime, loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { refreshTransactionsFromSupabase } from "../../services/transactionStorage.js";
 import { refreshProductsFromSupabase } from "../../services/productStorage.js";
-import { clearServiceError, reportServiceError } from "../../services/serviceErrors.js";
+import { clearServiceError, reportErrorNotification, reportServiceError } from "../../services/serviceErrors.js";
 
 const HalamanAsistenAI = lazy(() => import("./HalamanAsistenAI.jsx"));
 
@@ -28,6 +28,10 @@ function Toast({ message }) {
 export default function HalamanPemilik() {
   const [activePage, setActivePage] = useState("summary");
   const [toast, setToast] = useState("");
+  function showToast(message) {
+    reportErrorNotification(message);
+    setToast(message);
+  }
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -70,8 +74,8 @@ export default function HalamanPemilik() {
       </div>
       <div hidden={activePage !== "products"}><HalamanProduk /></div>
       <div hidden={activePage !== "finance"}><HalamanRiwayatKeuangan /></div>
-      <div hidden={activePage !== "employees"}><HalamanKaryawanPemilik onToast={setToast} /></div>
-      <div hidden={activePage !== "settings"}><AccountSettings onToast={setToast} /></div>
+      <div hidden={activePage !== "employees"}><HalamanKaryawanPemilik onToast={showToast} /></div>
+      <div hidden={activePage !== "settings"}><AccountSettings onToast={showToast} /></div>
       <Toast message={toast} />
     </DashboardLayout>
   );

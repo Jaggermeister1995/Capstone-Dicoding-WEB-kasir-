@@ -960,6 +960,13 @@ body.account-frozen > :not(.account-frozen-overlay) { filter: blur(6px); pointer
 .account-frozen-dialog h1 { margin: 0; color: var(--text); font-size: 22px; }
 .account-frozen-dialog p { margin: 10px 0 22px; color: #716562; font-size: 14px; line-height: 1.6; }
 .account-frozen-dialog .owner-primary-btn { min-width: 132px; }
+.app-error-overlay { position: fixed; inset: 0; z-index: 11000; display: grid; place-items: center; padding: 20px; background: rgba(40, 31, 32, .58); }
+.app-error-dialog { width: min(100%, 440px); padding: 30px; border: 1px solid #eadfdb; border-radius: 18px; background: #fff; box-shadow: 0 24px 70px rgba(40, 25, 28, .3); text-align: center; }
+.app-error-mark { display: grid; width: 48px; height: 48px; margin: 0 auto 16px; place-items: center; border-radius: 14px; background: #f8ecea; color: var(--maroon); font-size: 24px; font-weight: 800; }
+.app-error-dialog h1 { margin: 0; color: var(--text); font-size: 22px; }
+.app-error-dialog p { margin: 10px 0 22px; color: #716562; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.app-error-dialog .owner-primary-btn { min-width: 132px; }
+body:has(.app-error-overlay) { overflow: hidden; }
 .main:has(.history.content:not([hidden])) { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
 .history.content:not([hidden]) { width: 100%; height: calc(100vh - 82px); height: calc(100dvh - 82px); min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 22px; }
 .history.content:not([hidden]) > .history-stats { flex: 0 0 auto; }

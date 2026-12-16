@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import PhotoPicker from "../../components/shared/PhotoPicker.jsx";
 import CloseButton from "../../components/shared/ButtonClose.jsx";
 import SaveButton from "../../components/shared/ButtonSave.jsx";
+import { reportAppError } from "../../services/serviceErrors.js";
 
 const initialDraft = (product) => product ? {
   ...product,
@@ -62,6 +63,7 @@ export default function ProductEditPopup({ product = null, onClose, onSave }) {
     try {
       await onSave({ ...draft, name: draft.name.trim(), description: draft.description.trim() });
     } catch (saveError) {
+      reportAppError(saveError.message || "Produk belum dapat disimpan.");
       setError(saveError.message || "Produk belum dapat disimpan.");
       setSaving(false);
     }

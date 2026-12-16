@@ -11,6 +11,17 @@ export function reportServiceError(source, message, retry) {
   }));
 }
 
+export function reportAppError(message) {
+  reportServiceError("app", message || "Terjadi kesalahan. Periksa koneksi, lalu coba lagi.");
+}
+
+export function reportErrorNotification(message) {
+  const text = String(message || "");
+  if (/\b(gagal|error|failed|invalid|unable|denied|timeout|network|koneksi|belum|tidak dapat|tidak tersedia|tidak ditemukan|tidak sesuai)\b/i.test(text)) {
+    reportAppError(text);
+  }
+}
+
 export function clearServiceError(source) {
   if (typeof window === "undefined") return;
   window.__webKasirServiceErrors?.delete(source);

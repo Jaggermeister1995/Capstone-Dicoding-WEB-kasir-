@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import HalamanLogin from "./pages/login/HalamanLogin.jsx";
 import HalamanPemilik from "./pages/pemilik/HalamanPemilik.jsx";
 import HalamanKaryawan from "./pages/karyawan/HalamanKaryawan.jsx";
 import HalamanManajemenAkun from "./pages/admin/HalamanManajemenAkun.jsx";
+import { SERVICE_ERROR_EVENT, reportServiceError } from "./services/serviceErrors.js";
 import "../app.css";
 import "./login-tailwind.css";
 
@@ -20,6 +22,7 @@ function readRoute() {
 
 export default function App() {
   const [route, setRoute] = useState(readRoute);
+  const [blockingError, setBlockingError] = useState(() => [...(window.__webKasirServiceErrors?.values() || [])][0] || null);
 
   useEffect(() => {
     const updateRoute = () => setRoute(readRoute());
@@ -31,8 +34,45 @@ export default function App() {
     document.title = pageTitles[route];
   }, [route]);
 
-  if (route === "pemilik") return <HalamanPemilik />;
-  if (route === "karyawan") return <HalamanKaryawan />;
-  if (route === "admin") return <HalamanManajemenAkun />;
-  return <HalamanLogin />;
+  useEffect(() => {
+    const onServiceError = (event) => {
+      const { message } = event.detail || {};
+      if (message) setBlockingError({ message });
+    };
+    const onRuntimeError = (event) => {
+      if (event.target !== window) return;
+      reportServiceError("app", event.message || "Terjadi kesalahan pada aplikasi. Muat ulang untuk mencoba lagi.");
+    };
+    const onUnhandledRejection = (event) => {
+      reportServiceError("app", event.reason?.message || "Permintaan gagal diproses. Periksa koneksi, lalu coba lagi.");
+    };
+    window.addEventListener(SERVICE_ERROR_EVENT, onServiceError);
+    window.addEventListener("error", onRuntimeError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+      window.removeEventListener(SERVICE_ERROR_EVENT, onServiceError);
+      window.removeEventListener("error", onRuntimeError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
+  }, []);
+
+  const page = route === "pemilik" ? <HalamanPemilik />
+    : route === "karyawan" ? <HalamanKaryawan />
+      : route === "admin" ? <HalamanManajemenAkun />
+        : <HalamanLogin />;
+
+  return <>
+    <div id="app-content" inert={blockingError ? true : undefined}>{page}</div>
+    {blockingError && createPortal(
+      <div className="app-error-overlay">
+        <section className="app-error-dialog" role="alertdialog" aria-modal="true" aria-labelledby="appErrorTitle" aria-describedby="appErrorMessage">
+          <span className="app-error-mark" aria-hidden="true">!</span>
+          <h1 id="appErrorTitle">Terjadi kendala</h1>
+          <p id="appErrorMessage">{blockingError.message}</p>
+          <button type="button" className="owner-primary-btn" autoFocus onClick={() => window.location.reload()}>Coba lagi</button>
+        </section>
+      </div>,
+      document.body,
+    )}
+  </>;
 }

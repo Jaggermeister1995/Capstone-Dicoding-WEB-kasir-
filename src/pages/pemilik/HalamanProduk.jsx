@@ -5,6 +5,7 @@ import AddButton from "../../components/shared/ButtonAdd.jsx";
 import Button from "../../components/shared/Button.jsx";
 import { Tabel_Produk } from "../../components/shared/Tabel.jsx";
 import { persistProducts, productDateLabel, readProducts, subscribeToProducts } from "../../services/productStorage.js";
+import { reportAppError } from "../../services/serviceErrors.js";
 
 const CATEGORIES = ["Semua", "Makanan", "Minuman", "Tambahan"];
 const rupiah = (amount) => `Rp${Math.round(Number(amount) || 0).toLocaleString("id-ID")}`;
@@ -92,6 +93,7 @@ export default function ProductPage() {
       setEditor({ open: false, product: null });
       notify(existing ? "Perubahan produk berhasil disimpan di Supabase." : `${savedProduct.name} sudah ditambah`);
     } catch (error) {
+      reportAppError(error.message || "Produk belum dapat disimpan.");
       notify(`Produk belum tersimpan: ${error.message}`);
     }
   }
@@ -108,6 +110,7 @@ export default function ProductPage() {
       setSelectedIds(new Set());
       notify(`${selectedProducts.map((product) => product.name).join(", ")} sudah dihapus`);
     } catch (error) {
+      reportAppError(error.message || "Produk belum dapat dihapus.");
       notify(`Produk belum terhapus: ${error.message}`);
     }
   }
@@ -123,6 +126,7 @@ export default function ProductPage() {
       setSelectedIds(new Set());
       notify(frozen ? `${selectedProducts.length} menu dibekukan.` : `${selectedProducts.length} menu diaktifkan kembali.`);
     } catch (error) {
+      reportAppError(error.message || "Status menu belum dapat diubah.");
       notify(`Status menu belum berubah: ${error.message}`);
     }
   }

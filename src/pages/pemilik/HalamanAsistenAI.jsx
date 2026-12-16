@@ -6,6 +6,7 @@ import {
   predictAiSales,
   reconcileAiStock,
 } from "../../services/aiAssistant.js";
+import { reportAppError } from "../../services/serviceErrors.js";
 
 const PERIODS = [
   ["latest_day", "Hari terakhir"],
@@ -133,6 +134,7 @@ export default function HalamanAsistenAI() {
       const result = await fetchAiHistory();
       setMessages(historyToMessages(result.items || []));
     } catch (error) {
+      reportAppError(error.message || "Riwayat Asisten AI belum dapat dimuat dari Supabase.");
       setHistoryError(error.message || "Riwayat Asisten AI belum dapat dimuat dari Supabase.");
     } finally {
       setHistoryLoading(false);
@@ -159,6 +161,7 @@ export default function HalamanAsistenAI() {
       const result = await action();
       setMessages((current) => current.map((message) => message.id === answerId ? { ...renderResult(result), id: answerId, role: "assistant" } : message));
     } catch (error) {
+      reportAppError(error.message || "Permintaan Asisten AI gagal.");
       setMessages((current) => current.map((message) => message.id === answerId
         ? { ...message, kind: "error", text: error.message || "Permintaan Asisten AI gagal." }
         : message));
@@ -234,6 +237,7 @@ export default function HalamanAsistenAI() {
         ? { id: answerId, role: "assistant", kind: "reconcile", text, result, saved: true }
         : message));
     } catch (error) {
+      reportAppError(error.message || "Audit stok gagal dijalankan.");
       setMessages((current) => current.map((message) => message.id === answerId
         ? { ...message, kind: "error", text: error.message || "Audit stok gagal dijalankan." }
         : message));

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Sidebar from "../components/Sidebar.jsx";
 import Topbar from "../components/Topbar.jsx";
-import ServiceErrorNotice from "../components/shared/ServiceErrorNotice.jsx";
 import { getCurrentAuthProfile, routeForRole, signOut } from "../services/supabaseAuth.js";
 import { supabase } from "../lib/supabaseClient.js";
 
@@ -118,7 +117,6 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
         <Sidebar role={role} activePage={activePage} onNavigate={navigate} collapsed={collapsed} mobileOpen={mobileOpen} onHide={hideSidebar} onLogout={() => logout()} onBackdropClick={() => setMobileOpen(false)} />
         <div className="main">
           <Topbar title={title} onOpenSidebar={openSidebar} />
-          <ServiceErrorNotice />
           {children}
         </div>
       </div>

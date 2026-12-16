@@ -4,6 +4,7 @@ import { readTransactions, subscribeToTransactions } from "../../services/transa
 import { deleteSalesTransaction } from "../../services/supabaseSales.js";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { listAuthProfiles } from "../../services/supabaseAuth.js";
+import { reportAppError } from "../../services/serviceErrors.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const ADMIN_RECOVERY_REQUESTS_KEY = "webkasir_admin_recovery_requests";
@@ -78,6 +79,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
         setAuthProfiles(await listAuthProfiles());
         setProfileLoadError("");
       } catch (error) {
+        reportAppError(error.message || "Daftar akun Supabase belum dapat dimuat.");
         setProfileLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
       }
     };
@@ -331,6 +333,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
       setConfirmation("");
       onToast(isForgotPassword ? "Kata sandi terverifikasi dan direset. Sampaikan sandi sementara secara terpisah." : request.type === "email" ? "Perubahan email terverifikasi dan diterapkan." : "Perubahan kata sandi terverifikasi dan diterapkan.");
     } catch (error) {
+      reportAppError(error.message || "Permintaan belum dapat disetujui.");
       setDialogError(error.message || "Permintaan belum dapat disetujui.");
     } finally { setSubmitting(false); }
   }
@@ -349,6 +352,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
       setDialog(null);
       onToast(`Pesanan ${selectedDeleteRequest.transactionId} dihapus setelah disetujui.`);
     } catch (error) {
+      reportAppError(error.message || "Penghapusan belum tersinkron. Coba lagi saat server kasir terhubung.");
       setDialogError(error.message || "Penghapusan belum tersinkron. Coba lagi saat server kasir terhubung.");
     } finally { setSubmitting(false); }
   }
@@ -433,6 +437,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
       setConfirmation("");
       onToast(request.type === "account-change" ? "Perubahan akun Admin disetujui dan diterapkan." : `Pemulihan ${request.type === "pin" ? "PIN" : "kata sandi"} Admin disetujui. Sampaikan akses baru secara langsung.`);
     } catch (error) {
+      reportAppError(error.message || "Permintaan belum dapat disetujui.");
       setDialogError(error.message || "Permintaan belum dapat disetujui.");
     } finally { setSubmitting(false); }
   }

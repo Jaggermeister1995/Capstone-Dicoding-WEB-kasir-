@@ -8,6 +8,7 @@ import { AdminPinGate } from "../../components/shared/WindowPopup.jsx";
 import Tabel from "../../components/shared/Tabel.jsx";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { createAuthAccount, getCurrentAuthProfile, listAccountLogs, listAuthProfiles, listCredentialChangeRequests, manageAuthAccount, reviewCredentialChangeRequest, updateAdminPin, updateAuthAccount, verifyAdminPin } from "../../services/supabaseAuth.js";
+import { reportAppError, reportErrorNotification } from "../../services/serviceErrors.js";
 
 const ADMIN_RECOVERY_KEY = "webkasir_admin_recovery_requests";
 const ROLE_LABELS = { pemilik: "Pemilik", karyawan: "Karyawan", admin: "Admin" };
@@ -80,6 +81,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       setRequestLoadError("");
       window.dispatchEvent(new CustomEvent("webkasir:credential-requests", { detail: { pendingCount: list.length } }));
     } catch (error) {
+      reportAppError(error.message || "Daftar permintaan verifikasi belum dapat dimuat.");
       setRequestLoadError(error.message || "Daftar permintaan verifikasi belum dapat dimuat.");
     }
   }
@@ -92,6 +94,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       setInviteDraft((current) => (!ownerExists && current.role !== "pemilik" ? { ...current, role: "pemilik" } : current));
       setLoadError("");
     } catch (error) {
+      reportAppError(error.message || "Daftar akun Supabase belum dapat dimuat.");
       setLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
     }
   }
@@ -137,6 +140,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
         onToast(`Permintaan ganti ${item.type === "email" ? "email" : "kata sandi"} ${item.name} dihapus.`);
       }
     } catch (error) {
+      reportAppError(error.message || "Verifikasi permintaan belum tersimpan.");
       setReviewError(error.message || "Verifikasi permintaan belum tersimpan.");
     } finally {
       setReviewing(false);
@@ -156,6 +160,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       setInviteOpen(false);
       onToast("Akun telah dibuat");
     } catch (error) {
+      reportAppError(error.message || "Akun belum dapat dibuat.");
       setInviteError(error.message || "Akun belum dapat dibuat.");
     } finally {
       setInviting(false);
@@ -214,6 +219,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       setSelectedProfile(null);
       onToast(`Data akun ${nextName} berhasil diperbarui.`);
     } catch (error) {
+      reportAppError(error.message || "Perubahan akun belum tersimpan.");
       setEditError(error.message || "Perubahan akun belum tersimpan.");
     } finally {
       setAccountBusy(false);
@@ -231,6 +237,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       setSelectedProfile(null);
       onToast(`Akun ${profile.name || profile.email} ${actionLabel}.`);
     } catch (error) {
+      reportAppError(error.message || "Perubahan akun belum tersimpan.");
       setEditError(error.message || "Perubahan akun belum tersimpan.");
     } finally {
       setAccountBusy(false);
@@ -391,6 +398,7 @@ function AdminAccountLogs() {
       setLogs(Array.isArray(data?.logs) ? data.logs : []);
       setLoadError("");
     } catch (error) {
+      reportAppError(error.message || "Log akun belum dapat dimuat.");
       setLoadError(error.message || "Log akun belum dapat dimuat.");
     } finally {
       setLoading(false);
@@ -535,6 +543,7 @@ function AdminPinSettings({ onToast }) {
       setDialogOpen(false);
       onToast("PIN admin berhasil diperbarui.");
     } catch (pinError) {
+      reportAppError(pinError.message || "PIN admin belum dapat diperbarui.");
       setError(pinError.message || "PIN admin belum dapat diperbarui.");
     } finally {
       setSaving(false);
@@ -659,6 +668,7 @@ function AdminApp() {
         }
       } catch (error) {
         if (active) {
+          reportAppError(error.message || "Halaman admin belum dapat dimuat.");
           setRuntimeError(error.message || "Halaman admin belum dapat dimuat.");
           setRuntimeStatus(error.message || "Halaman admin belum dapat dimuat.");
         }
@@ -688,6 +698,7 @@ function AdminApp() {
       document.body.classList.remove("admin-pin-locked");
       setUnlocked(true);
     } catch (error) {
+      reportAppError(error.message || "PIN admin tidak sesuai. Coba lagi.");
       setPinError(error.message || "PIN admin tidak sesuai. Coba lagi.");
       setPin("");
     } finally { setPinSubmitting(false); }
@@ -705,7 +716,7 @@ function AdminApp() {
     setPinError("Permintaan lupa PIN dikirim ke Pemilik untuk verifikasi.");
   }
 
-  function showToast(message) { setToast(message); }
+  function showToast(message) { reportErrorNotification(message); setToast(message); }
 
   const pageTitle = activePage === "logs" ? "Log Akun" : activePage === "settings" ? "Pengaturan Akun" : "Manajemen Akun";
 

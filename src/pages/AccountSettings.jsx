@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import CloseButton from "../components/shared/ButtonClose.jsx";
 import SaveButton from "../components/shared/ButtonSave.jsx";
 import { getCurrentAuthProfile, listCredentialChangeRequests, submitCredentialChangeRequest, updateOwnProfileName } from "../services/supabaseAuth.js";
+import { reportAppError } from "../services/serviceErrors.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -112,7 +113,7 @@ export default function AccountSettings({ onToast }) {
       const message = "Permintaan ganti kata sandi dikirim ke Admin. Kata sandi baru aktif setelah diverifikasi.";
       if (onToast) onToast(message);
       else notify(message);
-    } catch (error) { setErrors({ password: error.message || "Permintaan belum dapat dikirim." }); }
+    } catch (error) { reportAppError(error.message || "Permintaan belum dapat dikirim."); setErrors({ password: error.message || "Permintaan belum dapat dikirim." }); }
     finally { setSubmitting(false); }
   }
 
@@ -135,7 +136,7 @@ export default function AccountSettings({ onToast }) {
       const message = "Permintaan ganti email dikirim ke Admin. Email baru aktif setelah diverifikasi.";
       if (onToast) onToast(message);
       else notify(message);
-    } catch (error) { setErrors({ email: error.message || "Permintaan belum dapat dikirim." }); }
+    } catch (error) { reportAppError(error.message || "Permintaan belum dapat dikirim."); setErrors({ email: error.message || "Permintaan belum dapat dikirim." }); }
     finally { setSubmitting(false); }
   }
 
@@ -154,7 +155,7 @@ export default function AccountSettings({ onToast }) {
       setActiveDialog("");
       if (onToast) onToast("Nama akun berhasil diperbarui.");
       else notify("Nama akun berhasil diperbarui.");
-    } catch (error) { setErrors({ name: error.message || "Nama belum dapat diperbarui." }); }
+    } catch (error) { reportAppError(error.message || "Nama belum dapat diperbarui."); setErrors({ name: error.message || "Nama belum dapat diperbarui." }); }
   }
 
   return (

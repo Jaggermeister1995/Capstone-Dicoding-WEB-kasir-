@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase, supabaseConfigured, supabaseConfigError } from "../../lib/supabaseClient.js";
 import { cancelPendingSignup, getAuthSignupStatus, resendSignupOtp, routeForRole, sendPasswordReset, setRecoveredPassword, signInWithProfile, signUpWithProfile, verifySignupOtp } from "../../services/supabaseAuth.js";
+import { reportAppError } from "../../services/serviceErrors.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -158,7 +159,9 @@ export default function HalamanLogin() {
         role: isBootstrapOwner ? "pemilik" : current.role === "pemilik" ? "karyawan" : current.role,
       }));
     } catch (error) {
-      setRegisterError(error.message || "Status pendaftaran belum dapat diperiksa.");
+      const message = error.message || "Status pendaftaran belum dapat diperiksa.";
+      reportAppError(message);
+      setRegisterError(message);
     }
   }
 
@@ -185,8 +188,15 @@ export default function HalamanLogin() {
       window.location.hash = `/${routeForRole(profile.role)}`;
     } catch (error) {
       const message = error.message || "Email atau kata sandi tidak sesuai.";
-      if (/invalid login credentials/i.test(message)) return setLoginError("Email atau kata sandi tidak sesuai.");
-      if (/email not confirmed/i.test(message)) return setLoginError("Konfirmasi email dari Supabase terlebih dahulu, lalu coba masuk kembali.");
+      if (/invalid login credentials/i.test(message)) {
+        reportAppError("Email atau kata sandi tidak sesuai.");
+        return setLoginError("Email atau kata sandi tidak sesuai.");
+      }
+      if (/email not confirmed/i.test(message)) {
+        reportAppError("Konfirmasi email dari Supabase terlebih dahulu, lalu coba masuk kembali.");
+        return setLoginError("Konfirmasi email dari Supabase terlebih dahulu, lalu coba masuk kembali.");
+      }
+      reportAppError(message);
       return setLoginError(message);
     }
   }
@@ -258,6 +268,7 @@ export default function HalamanLogin() {
           ? "Akun dibuat. Tunggu persetujuan Pemilik lain sebelum masuk."
           : "Akun dibuat. Tunggu persetujuan sesuai peran sebelum masuk.");
     } catch (error) {
+      reportAppError(error.message || "Akun belum dapat dibuat.");
       return setRegisterError(/already registered|user already registered/i.test(error.message || "")
         ? "Email ini sudah terdaftar. Silakan masuk atau gunakan email lain."
         : /database error updating user/i.test(error.message || "")
@@ -285,6 +296,7 @@ export default function HalamanLogin() {
       setDialog("");
       setToast("Email Pemilik terverifikasi. Sekarang kamu bisa masuk sebagai Pemilik pertama.");
     } catch (error) {
+      reportAppError(error.message || "OTP belum dapat diverifikasi. Periksa kode dan coba lagi.");
       setOwnerOtpError(error.message || "OTP belum dapat diverifikasi. Periksa kode dan coba lagi.");
     } finally {
       setOwnerOtpSubmitting(false);
@@ -333,6 +345,7 @@ export default function HalamanLogin() {
       if (!closingFromForm || pendingOwnerSignup) setToast("Pendaftaran dibatalkan dan formulir direset.");
     } catch (error) {
       const message = error.message || "Pendaftaran belum dapat dibatalkan.";
+      reportAppError(message);
       if (closingFromForm) setRegisterError(message);
       else setOwnerOtpError(message);
     } finally {
@@ -346,6 +359,7 @@ export default function HalamanLogin() {
       await resendSignupOtp(ownerOtpEmail);
       setOwnerOtpError("OTP baru sudah dikirim. Periksa kotak masuk dan folder spam.");
     } catch (error) {
+      reportAppError(error.message || "OTP belum dapat dikirim ulang.");
       setOwnerOtpError(error.message || "OTP belum dapat dikirim ulang.");
     }
   }
@@ -372,6 +386,7 @@ export default function HalamanLogin() {
         setToast("Jika email terdaftar, tautan pemulihan akan dikirim. Periksa kotak masuk dan folder spam.");
       }
     } catch (error) {
+      reportAppError(error.message || "Permintaan belum tersimpan. Periksa koneksi lalu coba lagi.");
       setForgotError(error.message || "Permintaan belum tersimpan. Periksa koneksi lalu coba lagi.");
     } finally {
       setForgotSubmitting(false);
