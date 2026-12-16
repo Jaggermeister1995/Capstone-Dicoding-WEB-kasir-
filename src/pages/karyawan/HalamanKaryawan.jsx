@@ -13,6 +13,7 @@ import { readTransactions, subscribeToTransactions } from "../../services/transa
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
 import { saveSalesTransaction } from "../../services/supabaseSales.js";
 import { reportAppError, reportErrorNotification, reportServiceError } from "../../services/serviceErrors.js";
+import { availableProductStock } from "../../services/productInventory.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
 const PRICE_KEYS = { GoFood: "priceGoFood", GrabFood: "priceGrabFood", ShopeeFood: "priceShopeeFood" };
@@ -44,6 +45,10 @@ function catalogFromProducts(products) {
     priceGrabFood: Number(product.priceGrabFood) || 0,
     priceShopeeFood: Number(product.priceShopeeFood) || 0,
     cat: product.category || "Makanan",
+    type: product.type || "satuan",
+    composition: product.composition || [],
+    stock: availableProductStock(product, products),
+    stockUnit: product.type === "paket" ? "paket" : product.unit || "unit",
     frozen: Boolean(product.frozen),
     photo: typeof product.photo === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(product.photo) ? product.photo : "",
     icon: product.icon || "🍽️",
@@ -219,11 +224,19 @@ export default function HalamanKaryawan() {
   function addMenu(id) {
     const item = catalog.find((menu) => String(menu.id) === String(id));
     if (!item || item.frozen) return notify(setToast, item?.frozen ? "Menu ini sedang dibekukan." : "Menu sudah berubah. Silakan pilih menu yang tersedia.");
+    if (item.stock < 1) return notify(setToast, `Stok ${item.name} habis.`);
+    if ((cart.get(String(id)) || 0) >= item.stock) return notify(setToast, `Stok ${item.name} hanya tersisa ${item.stock} ${item.stockUnit}.`);
     setCart((current) => new Map(current).set(String(id), (current.get(String(id)) || 0) + 1));
     notify(setToast, `${item.name} ditambahkan.`);
   }
 
   function adjustCart(id, delta) {
+    const item = catalog.find((menu) => String(menu.id) === String(id));
+    const currentQuantity = cart.get(String(id)) || 0;
+    if (delta > 0 && item && currentQuantity >= item.stock) {
+      notify(setToast, `Stok ${item.name} hanya tersisa ${item.stock} ${item.stockUnit}.`);
+      return;
+    }
     setCart((current) => {
       const next = new Map(current);
       const quantity = (next.get(String(id)) || 0) + delta;
@@ -254,7 +267,7 @@ export default function HalamanKaryawan() {
     const items = cartItems.map((item) => {
       const platformPrice = PRICE_KEYS[payment.onlinePlatform] ? Number(item[PRICE_KEYS[payment.onlinePlatform]]) : 0;
       const price = payment.purchaseType === "Online" && platformPrice > 0 ? platformPrice : Number(item.price) || 0;
-      return { name: item.name, qty: item.qty, price };
+      return { productId: item.id, name: item.name, qty: item.qty, price };
     });
     const total = items.reduce((sum, item) => sum + item.qty * item.price, 0);
     const transaction = {

@@ -15,8 +15,8 @@ export default function KartuMenu({ menu, onAdd }) {
       <h3>{menu.name}</h3>
       <p>{menu.desc}</p>
       <div className="item__foot">
-        <span className="price">{rupiah(menu.price)}</span>
-        <Button className="add" type="button" data-add={menu.id} onClick={() => onAdd?.(menu.id)} disabled={menu.frozen} aria-label={menu.frozen ? `${menu.name} sedang dibekukan` : `Tambah ${menu.name}`} data-testid={`add-${menu.id}-button`}>
+        <span><span className="price">{rupiah(menu.price)}</span><small className="menu-stock">Stok {menu.stock} {menu.stockUnit}</small></span>
+        <Button className="add" type="button" data-add={menu.id} onClick={() => onAdd?.(menu.id)} disabled={menu.frozen || menu.stock < 1} aria-label={menu.frozen ? `${menu.name} sedang dibekukan` : menu.stock < 1 ? `${menu.name} stok habis` : `Tambah ${menu.name}`} data-testid={`add-${menu.id}-button`}>
           <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </Button>
       </div>

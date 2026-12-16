@@ -33,7 +33,7 @@ export async function refreshProductsFromSupabase({ force = false } = {}) {
 
 export async function persistProducts(products) {
   try {
-    await replaceProductsInSupabase(products);
+    await replaceProductsInSupabase(products, productsCache);
     clearServiceError("products");
   } catch (error) {
     reportServiceError("products", "Perubahan produk belum tersimpan. Periksa koneksi internet dan Supabase, lalu simpan lagi.", () => persistProducts(products));

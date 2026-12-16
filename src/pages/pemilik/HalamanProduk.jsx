@@ -25,7 +25,7 @@ export default function ProductPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Semua");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [editor, setEditor] = useState({ open: false, product: null });
+  const [editor, setEditor] = useState({ open: false, product: null, type: "satuan" });
 
   useEffect(() => {
     return subscribeToProducts((nextProducts) => {
@@ -66,6 +66,14 @@ export default function ProductPage() {
   async function saveProduct(draft) {
     const existingIndex = products.findIndex((product) => String(product.id) === String(draft.id));
     const existing = existingIndex >= 0 ? products[existingIndex] : null;
+    if (existing?.type === "satuan" && draft.type === "paket") {
+      const dependentPackages = products.filter((product) => product.type === "paket"
+        && (product.composition || []).some((component) => String(component.product_id) === String(existing.id)));
+      if (dependentPackages.length) {
+        notify(`Menu ini masih dipakai oleh paket ${dependentPackages.map((product) => product.name).join(", ")}. Ubah paket itu terlebih dahulu.`);
+        return;
+      }
+    }
     const toPrice = (value) => value === "" || value === null || value === undefined ? null : Number(value);
     const savedProduct = {
       ...(existing || {}),
@@ -77,8 +85,10 @@ export default function ProductPage() {
       priceGoFood: toPrice(draft.priceGoFood),
       priceGrabFood: toPrice(draft.priceGrabFood),
       priceShopeeFood: toPrice(draft.priceShopeeFood),
-      stock: existing ? existing.stock : 0,
-      unit: existing?.unit || (draft.category === "Minuman" ? "gelas" : "porsi"),
+      stock: draft.type === "paket" ? 0 : Math.max(0, Number(draft.stock) || 0),
+      unit: draft.unit?.trim() || existing?.unit || (draft.category === "Minuman" ? "gelas" : "porsi"),
+      type: draft.type === "paket" ? "paket" : "satuan",
+      composition: draft.type === "paket" ? draft.composition : [],
       frozen: Boolean(existing?.frozen),
       updated: productDateLabel(),
       photo: draft.photo || existing?.photo || "",
@@ -90,7 +100,7 @@ export default function ProductPage() {
       await persistProducts(nextProducts);
       setProducts(nextProducts);
       setSelectedIds(new Set());
-      setEditor({ open: false, product: null });
+      setEditor({ open: false, product: null, type: "satuan" });
       notify(existing ? "Perubahan produk berhasil disimpan di Supabase." : `${savedProduct.name} sudah ditambah`);
     } catch (error) {
       reportAppError(error.message || "Produk belum dapat disimpan.");
@@ -100,9 +110,15 @@ export default function ProductPage() {
 
   async function deleteSelectedProducts() {
     if (!selectedProducts.length) return;
+    const selected = new Set(selectedProducts.map((product) => String(product.id)));
+    const dependentPackages = products.filter((product) => product.type === "paket" && !selected.has(String(product.id))
+      && (product.composition || []).some((component) => selected.has(String(component.product_id))));
+    if (dependentPackages.length) {
+      notify(`Bahan masih dipakai oleh paket ${dependentPackages.map((product) => product.name).join(", ")}. Hapus atau ubah paket itu terlebih dahulu.`);
+      return;
+    }
     const summary = selectedProducts.length === 1 ? `produk “${selectedProducts[0].name}”` : `${selectedProducts.length} produk yang dipilih`;
     if (!window.confirm(`Hapus ${summary}? Produk ini tidak dapat dipulihkan.`)) return;
-    const selected = new Set(selectedProducts.map((product) => String(product.id)));
     const nextProducts = products.filter((product) => !selected.has(String(product.id)));
     try {
       await persistProducts(nextProducts);
@@ -138,15 +154,14 @@ export default function ProductPage() {
         <div className="product-filters" id="productFilters" aria-label="Filter kategori produk"><span>Kategori:</span>{CATEGORIES.map((item) => <Button variant="neutral" type="button" key={item} data-product-filter={item} data-testid={`product-filter-${item.toLowerCase()}`} className={category === item ? "active" : ""} aria-pressed={category === item} onClick={() => { setCategory(item); setSelectedIds(new Set()); }}>{item}</Button>)}</div>
       </div>
       <section className="owner-panel product-panel">
-        <header className="owner-panel-heading"><div><h2>Daftar produk</h2><p>Pilih baris untuk melihat dan mengubah data produk.</p></div><span className="product-result-count" id="productFooterCount">Menampilkan {visibleProducts.length} produk</span></header>
-        <Tabel_Produk products={visibleProducts} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onEdit={(product) => setEditor({ open: true, product })} />
+        <header className="owner-panel-heading"><div><h2>Daftar produk</h2><p>Atur stok menu satuan dan susun menu paket dari bahan yang tersedia.</p></div><div className="product-result-count" id="productFooterCount">{visibleProducts.length} produk <AddButton onClick={() => { setSelectedIds(new Set()); setEditor({ open: true, product: null, type: "satuan" }); }}>Buat menu satuan</AddButton> <AddButton disabled={!products.some((product) => product.type === "satuan")} onClick={() => { setSelectedIds(new Set()); setEditor({ open: true, product: null, type: "paket" }); }}>Buat menu paket</AddButton></div></header>
+        <Tabel_Produk products={visibleProducts} allProducts={products} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onEdit={(product) => setEditor({ open: true, product, type: product.type || "satuan" })} />
         <footer className="product-footer"><div className="product-footer-info"><span id="productSelectionHint" aria-live="polite">{selectedIds.size} produk dipilih</span></div><div className="product-footer-actions">
           <DeleteButton id="deleteSelectedProductButton" disabled={!selectedIds.size} onClick={deleteSelectedProducts}>Hapus produk</DeleteButton>
           <Button id="freezeSelectedProductsButton" type="button" className="admin-state-btn" disabled={!selectedIds.size} onClick={toggleFrozenSelectedProducts}>{allSelectedProductsFrozen ? "Aktifkan Menu" : "Bekukan Menu"}</Button>
-          <AddButton id="addProductButton" onClick={() => { setSelectedIds(new Set()); setEditor({ open: true, product: null }); }}>Tambah produk</AddButton>
         </div></footer>
       </section>
-      {editor.open && <ProductEditPopup key={editor.product?.id || "new-product"} product={editor.product} onClose={() => setEditor({ open: false, product: null })} onSave={saveProduct} />}
+      {editor.open && <ProductEditPopup key={editor.product?.id || `new-${editor.type}`} product={editor.product} products={products} initialType={editor.type} onClose={() => setEditor({ open: false, product: null, type: "satuan" })} onSave={saveProduct} />}
     </div>
   );
 }

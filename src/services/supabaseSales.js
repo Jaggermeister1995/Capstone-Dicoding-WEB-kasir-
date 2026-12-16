@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabaseClient.js";
 import { refreshTransactionsFromSupabase } from "./transactionStorage.js";
+import { refreshProductsFromSupabase } from "./productStorage.js";
 
 function salesChannel(transaction) {
   if (transaction.purchaseType !== "Online") return "Warung";
@@ -38,47 +39,31 @@ export async function saveSalesTransaction(transaction) {
     throw new Error("Pesanan tidak memiliki rincian menu untuk disimpan ke Supabase.");
   }
 
-  const { data: existing, error: lookupError } = await supabase
-    .from("transaksi")
-    .select("id_transaksi")
-    .eq("id_transaksi", transactionId)
-    .limit(1);
-  if (lookupError) throw new Error(`Tidak dapat memeriksa transaksi di Supabase: ${lookupError.message}`);
-  if (existing?.length) {
-    await refreshTransactionsFromSupabase({ force: true });
-    return { alreadySaved: true };
-  }
-
-  const rows = transaction.items.map((item) => {
-    const quantity = Number(item.qty) || 0;
-    const unitPrice = Number(item.price) || 0;
-    return {
+  const { data, error } = await supabase.rpc("simpan_transaksi_dengan_stok", {
+    p_transaction: {
       id_transaksi: transactionId,
       tanggal: transaction.date,
-      menu: item.name,
-      jumlah: quantity,
-      harga_satuan: unitPrice,
-      total: quantity * unitPrice,
-      kanal_penjualan: salesChannel(transaction),
-      metode_pembayaran: paymentMethod(transaction),
       employee_email: transaction.employeeEmail || null,
       employee_name: transaction.employee || null,
-    };
+      kanal_penjualan: salesChannel(transaction),
+      metode_pembayaran: paymentMethod(transaction),
+      items: transaction.items.map((item) => ({
+        product_id: String(item.productId || ""),
+        name: String(item.name || ""),
+        qty: Number(item.qty) || 0,
+        price: Number(item.price) || 0,
+      })),
+    },
   });
-
-  let { error } = await supabase.from("transaksi").insert(rows);
-  if (error && missingEmployeeColumns(error)) throw new Error("Kolom identitas Karyawan belum ada di tabel transaksi. Jalankan migrasi 20261209150000_add_transaction_employee_identity.sql di Supabase.");
-  if (!error) {
-    await refreshTransactionsFromSupabase({ force: true });
-    return { alreadySaved: false };
+  if (error) {
+    if (missingEmployeeColumns(error)) throw new Error("Kolom identitas Karyawan belum ada di tabel transaksi. Jalankan migrasi transaksi inventaris di Supabase.");
+    throw new Error(error.message || "Pesanan atau stok belum dapat disimpan ke Supabase.");
   }
-  if (error.code === "42501" || /row.level security|permission denied/i.test(error.message || "")) {
-    throw new Error("Policy Supabase belum mengizinkan penyimpanan transaksi dari aplikasi. Minta pengelola database menyiapkan akses insert yang aman.");
-  }
-  if (error.code === "23505") {
-    throw new Error("Tabel transaksi menolak beberapa menu dengan id_transaksi yang sama. Skema perlu mengizinkan beberapa baris detail per pesanan.");
-  }
-  throw new Error(`Gagal menyimpan transaksi ke Supabase: ${error.message}`);
+  await Promise.all([
+    refreshTransactionsFromSupabase({ force: true }),
+    refreshProductsFromSupabase({ force: true }),
+  ]);
+  return { alreadySaved: Boolean(data?.already_saved) };
 }
 
 export async function deleteSalesTransaction(transactionId) {

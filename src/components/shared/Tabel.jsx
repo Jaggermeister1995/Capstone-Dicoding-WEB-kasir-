@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import DeleteButton from "./ButtonDelete.jsx";
+import { availableProductStock } from "../../services/productInventory.js";
 
 const rupiah = (amount) => `Rp${Math.round(Number(amount) || 0).toLocaleString("id-ID")}`;
 const PRODUCT_PRICE_KEYS = ["priceGoFood", "priceGrabFood", "priceShopeeFood"];
@@ -73,7 +74,7 @@ export function BarisRiwayatPemilik({ transactions = [], onOpenDetail }) {
   });
 }
 
-export function Tabel_Produk({ products, selectedIds, onToggle, onToggleAll, onEdit }) {
+export function Tabel_Produk({ products, allProducts = products, selectedIds, onToggle, onToggleAll, onEdit }) {
   const selectAllRef = useRef(null);
   const selectedVisibleCount = products.filter((product) => selectedIds.has(String(product.id))).length;
   const allSelected = products.length > 0 && selectedVisibleCount === products.length;
@@ -90,7 +91,7 @@ export function Tabel_Produk({ products, selectedIds, onToggle, onToggleAll, onE
 
   return (
     <Tabel
-      columns={["NAMA PRODUK", "KATEGORI", "HARGA REGULER", "GOFOOD", "GRABFOOD", "SHOPEEFOOD", "TERAKHIR DIUBAH"]}
+      columns={["NAMA PRODUK", "JENIS", "STOK", "KATEGORI", "HARGA REGULER", "GOFOOD", "GRABFOOD", "SHOPEEFOOD", "TERAKHIR DIUBAH"]}
       tableClassName="owner-table product-table"
       scrollClassName="owner-table-scroll"
       scrollMode="fill"
@@ -112,12 +113,14 @@ export function Tabel_Produk({ products, selectedIds, onToggle, onToggleAll, onE
                 <span><b>{product.name}</b><small>{product.description || ""}</small>{product.frozen && <small className="product-frozen-note">Menu dibekukan</small>}</span>
               </div>
             </td>
+            <td>{product.type === "paket" ? "Paket" : "Satuan"}</td>
+            <td>{product.type === "paket" ? `${availableProductStock(product, allProducts)} paket` : `${Number(product.stock) || 0} ${product.unit || "unit"}`}</td>
             <td>{product.category || "-"}</td>
             <td><b>{rupiah(product.price)}</b></td>
             {PRODUCT_PRICE_KEYS.map((key) => <td key={key}>{Number(product[key]) > 0 ? <b>{rupiah(product[key])}</b> : <span className="product-price-unset">Belum diatur</span>}</td>)}
             <td>{product.updated || "-"}</td>
           </tr>
-        )) : <tr><td className="history-empty" colSpan="8">Produk tidak ditemukan.</td></tr>}
+        )) : <tr><td className="history-empty" colSpan="10">Produk tidak ditemukan.</td></tr>}
       </tbody>
     </Tabel>
   );

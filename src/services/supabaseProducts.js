@@ -14,6 +14,8 @@ function fromRow(row) {
     priceShopeeFood: row.harga_shopeefood == null ? null : Number(row.harga_shopeefood),
     stock: Number(row.stok) || 0,
     unit: row.satuan || "porsi",
+    type: row.jenis_menu || "satuan",
+    composition: Array.isArray(row.komposisi) ? row.komposisi : [],
     frozen: Boolean(row.dibekukan),
     updated: row.diperbarui || "",
     photo: row.foto || "",
@@ -33,6 +35,8 @@ function toRow(product) {
     harga_shopeefood: product.priceShopeeFood == null || product.priceShopeeFood === "" ? null : Number(product.priceShopeeFood),
     stok: Number(product.stock) || 0,
     satuan: String(product.unit || "porsi"),
+    jenis_menu: product.type === "paket" ? "paket" : "satuan",
+    komposisi: product.type === "paket" && Array.isArray(product.composition) ? product.composition : [],
     dibekukan: Boolean(product.frozen),
     diperbarui: String(product.updated || ""),
     foto: String(product.photo || ""),
@@ -46,13 +50,24 @@ export async function fetchProductsFromSupabase() {
   return (data || []).map(fromRow);
 }
 
-export async function replaceProductsInSupabase(products) {
+export async function replaceProductsInSupabase(products, previousProducts = []) {
   const nextProducts = Array.isArray(products) ? products : [];
-  const { data: existing, error: readError } = await supabase.from(TABLE).select("id");
+  const { data: existing, error: readError } = await supabase.from(TABLE).select("*");
   if (readError) throw new Error(`Gagal memeriksa daftar produk Supabase: ${readError.message}`);
 
   if (nextProducts.length) {
-    const { error } = await supabase.from(TABLE).upsert(nextProducts.map(toRow), { onConflict: "id" });
+    const existingById = new Map((existing || []).map((row) => [String(row.id), row]));
+    const previousById = new Map((previousProducts || []).map((product) => [String(product.id), product]));
+    const rows = nextProducts.map((product) => {
+      const row = toRow(product);
+      const previous = previousById.get(String(product.id));
+      const latest = existingById.get(String(product.id));
+      if (previous && latest && Number(product.stock) === Number(previous.stock)) {
+        row.stok = Number(latest.stok) || 0;
+      }
+      return row;
+    });
+    const { error } = await supabase.from(TABLE).upsert(rows, { onConflict: "id" });
     if (error) throw new Error(`Gagal menyimpan produk ke Supabase: ${error.message}`);
   }
 
