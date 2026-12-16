@@ -117,12 +117,15 @@ function PopupPembayaranUtama(props) {
 
 function PopupSukses() {
   return (
-    <section className="saved-dialog" role="status" aria-live="polite" data-testid="payment-success">
-      <h2>Pesanan Disimpan</h2>
-      <div className="saved-check" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="m8 25 10 10L40 12" /></svg></div>
-      <p>Transaksi berhasil disimpan.</p><small>Menutup otomatis...</small>
-      <div className="saved-progress"><span /></div>
-    </section>
+    <>
+      <div className="payment-backdrop" aria-hidden="true" />
+      <section className="saved-dialog" role="alertdialog" aria-modal="true" aria-labelledby="paymentSuccessTitle" data-testid="payment-success">
+        <h2 id="paymentSuccessTitle">Pesanan Disimpan</h2>
+        <div className="saved-check" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="m8 25 10 10L40 12" /></svg></div>
+        <p>Transaksi berhasil disimpan.</p><small>Menutup otomatis...</small>
+        <div className="saved-progress"><span /></div>
+      </section>
+    </>
   );
 }
 
