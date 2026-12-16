@@ -75,6 +75,7 @@ _INTENT_RULES = [
     ("recommendation", r"saran|rekomendasi|sebaiknya|strategi|tingkatkan|naikkan|perlu diperhatikan|diperhatikan|waspada|masalah|harus (saya )?(lakukan|ubah)"),
     ("data_quality", r"akurat|lengkap|salah|kosong|valid|catatan"),
     ("trend", r"tren|naik|turun|perkembangan|dibanding|banding"),
+    ("current_catalog", r"(?:menu|produk).*(?:baru|terbaru|ditambahkan|tersedia|daftar|apa saja|harga|stok)|(?:harga|stok).*(?:menu|produk)|(?:daftar|semua|menu apa saja|produk apa saja)"),
     ("top_products", r"terlaris|paling (banyak|laku|laris)|laris|best ?seller|produk|menu"),
     ("overview", r"kondisi|bagaimana|gimana|ringkas|penjualan|laporan"),
 ]

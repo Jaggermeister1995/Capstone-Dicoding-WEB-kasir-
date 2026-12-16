@@ -96,7 +96,7 @@ async function loadAiContext(config, token) {
     if (transactions.length > 50000) throw aiError("Data transaksi melebihi batas analisis 50.000 baris.", 413);
   }
 
-  const productQuery = new URLSearchParams({ select: "nama,harga" });
+  const productQuery = new URLSearchParams({ select: "nama,deskripsi,kategori,harga,stok,satuan,jenis_menu,komposisi,dibekukan,created_at" });
   const { response: productResponse, result: products } = await supabaseFetch(config.url, config.key, token, `/rest/v1/katalog_produk?${productQuery}`);
   if (!productResponse.ok) throw aiError("Katalog Supabase belum dapat dibaca.");
 
@@ -125,7 +125,20 @@ async function loadAiContext(config, token) {
     { harga_normal: Number(product.harga) || 0, takaran_ayam: 1.0 },
   ]).filter(([name]) => name));
 
-  return { transactions: normalizedTransactions, menu };
+  const catalog = (Array.isArray(products) ? products : []).map((product) => ({
+    name: String(product.nama || "").trim(),
+    description: String(product.deskripsi || "").trim(),
+    category: String(product.kategori || "").trim(),
+    price: Number(product.harga) || 0,
+    stock: Number(product.stok) || 0,
+    unit: String(product.satuan || "").trim(),
+    menu_type: product.jenis_menu === "paket" ? "paket" : "satuan",
+    composition: Array.isArray(product.komposisi) ? product.komposisi : [],
+    frozen: Boolean(product.dibekukan),
+    created_at: product.created_at || null,
+  })).filter((product) => product.name);
+
+  return { transactions: normalizedTransactions, menu, catalog };
 }
 
 async function callAiService(env, path, body) {

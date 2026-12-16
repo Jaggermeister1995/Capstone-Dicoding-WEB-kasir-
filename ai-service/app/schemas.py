@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 Period = Literal["latest_day", "previous_day", "last_7_days", "all"]
 Intent = Literal[
-    "top_products", "product_detail", "channel_comparison", "payment_breakdown",
+    "current_catalog", "top_products", "product_detail", "channel_comparison", "payment_breakdown",
     "overview", "trend", "data_quality", "recommendation", "profit_or_cost", "other",
 ]
 
@@ -40,6 +40,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     period: Period | None = None                     # kosong -> ditentukan dari pertanyaan
     transactions: list[Transaction] | None = None
+    catalog: list[dict[str, Any]] = Field(default_factory=list)
     include_facts: bool = False
 
 
