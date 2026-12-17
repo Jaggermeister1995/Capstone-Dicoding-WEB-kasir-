@@ -529,6 +529,8 @@ body.sb-collapsed .topbar { left: 0; }
 .account-settings-dialog { width: 100%; }
 .account-settings-dialog > .owner-page-heading { align-items: center; margin-bottom: 22px; }
 .account-settings-actions { display: grid; gap: 12px; }
+.admin-settings-stack > .content.account-settings:first-child { padding-bottom: 0; }
+.admin-settings-stack > .content.account-settings + .content.account-settings { padding-top: 12px; }
 .account-settings-action { width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 14px; padding: 17px 18px; border: 1px solid var(--line); border-radius: 13px; background: #fff; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease; }
 .account-settings-action:hover { border-color: #d8b9b5; background: #fffdfc; box-shadow: 0 4px 12px rgba(70, 40, 40, .05); }
 .account-settings-action:focus-visible { outline: 3px solid rgba(128, 42, 51, .24); outline-offset: 2px; }

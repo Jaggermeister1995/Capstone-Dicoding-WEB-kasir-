@@ -183,7 +183,7 @@ export function AdminPinGate({ pin = "", onPinChange, onSubmit, onForgot, error 
         <div className="admin-pin-icon" aria-hidden="true">⌑</div>
         <h1 id="adminPinTitle">Masukkan PIN admin</h1>
         <p>Masukkan PIN untuk membuka halaman admin.</p>
-        <p className="admin-runtime-status" id="adminRuntimeStatus" role="status" aria-live="polite">{status}</p>
+        {status !== "Halaman siap. Masukkan PIN untuk melanjutkan." && <p className="admin-runtime-status" id="adminRuntimeStatus" role="status" aria-live="polite">{status}</p>}
         <label className="admin-pin-label" htmlFor="adminPinInput">PIN admin</label>
         <input id="adminPinInput" name="pin" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="one-time-code" placeholder="••••••" required autoFocus disabled={disabled} value={pin} onChange={(event) => onPinChange?.(event.target.value)} />
         <p className="admin-pin-error" id="adminPinError" role="alert">{error}</p>

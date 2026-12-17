@@ -732,7 +732,7 @@ function AdminApp() {
           </main>
         )}
         {activePage === "logs" && <AdminAccountLogs />}
-        {activePage === "settings" && <><AccountSettings onToast={showToast} /><AdminPinSettings onToast={showToast} /></>}
+        {activePage === "settings" && <div className="admin-settings-stack"><AccountSettings onToast={showToast} hideDescription /><AdminPinSettings onToast={showToast} /></div>}
       </DashboardLayout>
       {!unlocked && <AdminPinGate pin={pin} onPinChange={(value) => { setPin(value); setPinError(""); setPinRequestSent(false); }} onSubmit={submitPin} onForgot={requestPinRecovery} error={pinError} status={runtimeStatus} disabled={!runtimeReady || pinSubmitting} submitting={pinSubmitting} requestSent={pinRequestSent} />}
       <div id="toast" className={`toast${toast ? " show" : ""}`} data-testid="toast" role="status" aria-live="polite">{toast}</div>

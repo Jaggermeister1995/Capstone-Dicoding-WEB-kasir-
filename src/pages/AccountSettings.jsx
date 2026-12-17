@@ -19,7 +19,7 @@ function notify(message) {
   window.setTimeout(() => toast.classList.remove("show"), 2400);
 }
 
-export default function AccountSettings({ onToast }) {
+export default function AccountSettings({ onToast, hideDescription = false }) {
   const [session, setSession] = useState(readSession);
   const [hasPendingRequest, setHasPendingRequest] = useState(false);
   const [activeDialog, setActiveDialog] = useState("");
@@ -161,7 +161,7 @@ export default function AccountSettings({ onToast }) {
   return (
     <main className="content account-settings">
       <div className="account-settings-dialog">
-        <div className="owner-page-heading"><div><p>Perbarui email masuk dan kata sandi akun Anda.</p></div></div>
+        {!hideDescription && <div className="owner-page-heading"><div><p>Perbarui email masuk dan kata sandi akun Anda.</p></div></div>}
         <div className="account-settings-actions">
           <button type="button" className="account-settings-action" onClick={() => openDialog("password")}><span className="account-settings-action-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="10.5" width="17" height="10" rx="2.25" /><path d="M7 10.5V7a5 5 0 0 1 10 0v3.5" /><circle cx="12" cy="15" r="1.2" /><path d="M12 16.2v1.4" /></svg></span><span><h2>Ganti kata sandi</h2><p>Ajukan kata sandi baru untuk diverifikasi Admin.</p></span></button>
           <button type="button" className="account-settings-action" onClick={() => openDialog("email")}><span className="account-settings-action-icon" aria-hidden="true">@</span><span><h2>Ganti email</h2><p>Ajukan email baru untuk diverifikasi Admin tanpa tautan email.</p></span></button>
