@@ -145,3 +145,20 @@ public/data-sync.js         Sinkronisasi data bersama di browser
 public/auth.js              Verifikasi PIN Admin dan utilitas akun lama
 vite.config.js              Konfigurasi Vite dan HTTPS lokal
 ```
+
+## Identifikasi Masalah UMKM & Peran Data
+
+### Masalah UMKM
+Pencatatan transaksi harian pada **Ayam Goreng Bawang Putih Bu Ningsih** masih dilakukan secara manual sehingga menyulitkan pemilik dalam:
+* Merekap pemasukan harian, performa menu, kanal penjualan, dan metode pembayaran secara cepat dan bebas dari kesalahan hitung.
+* Mengetahui pola hari ramai/sepi serta memperkirakan kesiapan stok/bahan baku secara terukur, yang berisiko memicu kekurangan stok saat permintaan tinggi atau kurang efisien saat permintaan rendah.
+
+### Peran Data
+* **Pemantauan Operasional & Keuangan:** Data transaksi terstruktur (`tanggal`, `menu`, `jumlah`, `harga_satuan`, `total`, `kanal_penjualan`, `metode_pembayaran`) membantu mengubah catatan harian menjadi rekap pemasukan, rincian per kanal/metode pembayaran, serta daftar menu terlaris yang mudah dibaca.
+* **Analisis Pola & Prediksi:** Data historis penjualan mendukung analisis tren harian serta pemodelan/prediksi (termasuk pendekatan Random Forest pada `ai-service`) untuk membantu membaca pola permintaan dan mendukung pengambilan keputusan kesiapan stok.
+
+## Pertanyaan Bisnis (Business Questions)
+1. **Tren Pemasukan & Hari Ramai:** Bagaimana pergerakan pemasukan harian, dan hari apa saja yang cenderung paling ramai sehingga memengaruhi kebutuhan persiapan bahan baku?
+2. **Performa Menu:** Menu apa yang paling banyak terjual dan memberikan kontribusi pemasukan terbesar?
+3. **Kanal Penjualan & Metode Pembayaran:** Kanal penjualan dan metode pembayaran mana yang paling sering digunakan pelanggan?
+4. **Proyeksi / Prediksi Penjualan:** Bagaimana pola/prediksi penjualan ke depan berdasarkan data historis untuk membantu merencanakan kesiapan stok dan operasional?
