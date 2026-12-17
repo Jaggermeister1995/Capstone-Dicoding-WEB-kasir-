@@ -59,10 +59,8 @@ export async function saveSalesTransaction(transaction) {
     if (missingEmployeeColumns(error)) throw new Error("Kolom identitas Karyawan belum ada di tabel transaksi. Jalankan migrasi transaksi inventaris di Supabase.");
     throw new Error(error.message || "Pesanan atau stok belum dapat disimpan ke Supabase.");
   }
-  await Promise.all([
-    refreshTransactionsFromSupabase({ force: true }),
-    refreshProductsFromSupabase({ force: true }),
-  ]);
+  void refreshTransactionsFromSupabase({ force: true }).catch(() => {});
+  void refreshProductsFromSupabase({ force: true, reportError: false }).catch(() => {});
   return { alreadySaved: Boolean(data?.already_saved) };
 }
 

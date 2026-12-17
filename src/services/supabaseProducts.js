@@ -52,29 +52,12 @@ export async function fetchProductsFromSupabase() {
 
 export async function replaceProductsInSupabase(products, previousProducts = []) {
   const nextProducts = Array.isArray(products) ? products : [];
-  const { data: existing, error: readError } = await supabase.from(TABLE).select("*");
-  if (readError) throw new Error(`Gagal memeriksa daftar produk Supabase: ${readError.message}`);
-
-  if (nextProducts.length) {
-    const existingById = new Map((existing || []).map((row) => [String(row.id), row]));
-    const previousById = new Map((previousProducts || []).map((product) => [String(product.id), product]));
-    const rows = nextProducts.map((product) => {
-      const row = toRow(product);
-      const previous = previousById.get(String(product.id));
-      const latest = existingById.get(String(product.id));
-      if (previous && latest && Number(product.stock) === Number(previous.stock)) {
-        row.stok = Number(latest.stok) || 0;
-      }
-      return row;
-    });
-    const { error } = await supabase.from(TABLE).upsert(rows, { onConflict: "id" });
-    if (error) throw new Error(`Gagal menyimpan produk ke Supabase: ${error.message}`);
-  }
-
-  const wanted = new Set(nextProducts.map((product) => String(product.id)));
-  const obsoleteIds = (existing || []).map((row) => String(row.id)).filter((id) => !wanted.has(id));
-  for (let start = 0; start < obsoleteIds.length; start += 200) {
-    const { error } = await supabase.from(TABLE).delete().in("id", obsoleteIds.slice(start, start + 200));
-    if (error) throw new Error(`Gagal menghapus produk lama dari Supabase: ${error.message}`);
-  }
+  const priorProducts = Array.isArray(previousProducts) ? previousProducts : [];
+  const { data, error } = await supabase.rpc("replace_katalog_produk", {
+    p_products: nextProducts.map(toRow),
+    p_previous_stocks: Object.fromEntries(priorProducts.map((product) => [String(product.id), Number(product.stock) || 0])),
+    p_previous_ids: priorProducts.map((product) => String(product.id)),
+  });
+  if (error) throw new Error(`Gagal menyimpan produk ke Supabase: ${error.message}`);
+  return (data || []).map(fromRow);
 }

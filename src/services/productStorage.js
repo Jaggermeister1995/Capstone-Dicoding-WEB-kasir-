@@ -16,7 +16,7 @@ function publish(products) {
   for (const subscriber of subscribers) subscriber(productsCache);
 }
 
-export async function refreshProductsFromSupabase({ force = false } = {}) {
+export async function refreshProductsFromSupabase({ force = false, reportError: shouldReportError = true } = {}) {
   if (!force && Date.now() - refreshedAt < 3000) return productsCache;
   if (refreshPromise) return refreshPromise;
   refreshPromise = fetchProductsFromSupabase().then((products) => {
@@ -25,21 +25,24 @@ export async function refreshProductsFromSupabase({ force = false } = {}) {
     clearServiceError("products");
     return productsCache;
   }).catch((error) => {
-    reportServiceError("products", "Daftar produk belum dapat dimuat. Periksa koneksi internet dan Supabase, lalu coba lagi.", () => refreshProductsFromSupabase({ force: true }));
+    if (shouldReportError) {
+      reportServiceError("products", "Daftar produk belum dapat dimuat. Periksa koneksi internet dan Supabase, lalu coba lagi.", () => refreshProductsFromSupabase({ force: true }));
+    }
     throw error;
   }).finally(() => { refreshPromise = null; });
   return refreshPromise;
 }
 
 export async function persistProducts(products) {
+  let savedProducts;
   try {
-    await replaceProductsInSupabase(products, productsCache);
+    savedProducts = await replaceProductsInSupabase(products, productsCache);
     clearServiceError("products");
   } catch (error) {
     reportServiceError("products", "Perubahan produk belum tersimpan. Periksa koneksi internet dan Supabase, lalu simpan lagi.", () => persistProducts(products));
     throw error;
   }
-  publish(Array.isArray(products) ? products : []);
+  publish(savedProducts);
   refreshedAt = Date.now();
 }
 
