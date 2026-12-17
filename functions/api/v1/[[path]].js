@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { listAccountLogs, listCredentialChangeRequestsForActor, recordAccountLogin, recordPasswordRecoveryLog, reviewCredentialChangeRequest, submitCredentialChangeRequest, updateAdminPin, updateManagedAccount, updateOwnProfileName, verifyAdminPin } from "../../_lib/credentialRequests.js";
+import { createAdminPinRecord, listAccountLogs, listCredentialChangeRequestsForActor, recordAccountLogin, recordPasswordRecoveryLog, reviewCredentialChangeRequest, submitCredentialChangeRequest, updateAdminPin, updateManagedAccount, updateOwnProfileName, verifyAdminPin } from "../../_lib/credentialRequests.js";
 
 const managerOnlyKeys = new Set([
   "webkasir_users",
@@ -457,9 +457,11 @@ export async function onRequest(context) {
       const name = String(body?.name || "").trim();
       const requestedRole = body?.requestedRole;
       const password = String(body?.password || "");
+      const pin = String(body?.pin || "");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 80 || !["pemilik", "karyawan", "admin"].includes(requestedRole) || password.length < 8 || password.length > 128) {
         return json({ error: "Isi nama, email, peran, dan sandi awal minimal 8 karakter dengan benar." }, 400);
       }
+      if (requestedRole === "admin" && !/^\d{6}$/.test(pin)) return json({ error: "PIN admin harus terdiri dari 6 angka." }, 400);
       const accounts = await listManagedAccounts(config.url, secret);
       const dbOwnerExists = accounts.some((account) => account.role === "pemilik" && account.approved && account.email_confirmed);
       const activeOwner = accounts.some((account) => account.role === "pemilik" && account.email_confirmed && account.approved && !account.frozen);
@@ -474,6 +476,16 @@ export async function onRequest(context) {
         user_metadata: { name, requested_role: initialRequestedRole, bootstrap_owner: requestedRole === "pemilik" && !dbOwnerExists },
       });
       if (error) return json({ error: error.message || "Akun belum dapat dibuat." }, 502);
+      if (requestedRole === "admin") {
+        const pinRecord = await createAdminPinRecord(pin);
+        const { error: pinError } = await client.auth.admin.updateUserById(data.user.id, {
+          app_metadata: { ...(data.user.app_metadata || {}), admin_pin_record: pinRecord },
+        });
+        if (pinError) {
+          try { await client.auth.admin.deleteUser(data.user.id); } catch {}
+          return json({ error: pinError.message || "PIN Admin awal belum dapat disimpan; akun baru dibatalkan." }, 502);
+        }
+      }
       let profileSaved = false;
       try {
         if (initialRequestedRole !== requestedRole) {

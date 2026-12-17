@@ -195,10 +195,10 @@ export async function listAuthProfiles() {
   });
 }
 
-export async function createAuthAccount({ email, name, requestedRole, password }) {
+export async function createAuthAccount({ email, name, requestedRole, password, pin }) {
   return apiRequest("accounts/create", {
     method: "POST",
-    body: { email: email.trim().toLowerCase(), name: name.trim(), requestedRole, password },
+    body: { email: email.trim().toLowerCase(), name: name.trim(), requestedRole, password, ...(requestedRole === "admin" ? { pin } : {}) },
     authError: "Sesi Admin berakhir. Masuk kembali untuk membuat akun.",
     fallbackError: "Akun belum dapat dibuat.",
   });

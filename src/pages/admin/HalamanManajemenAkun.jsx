@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import DashboardLayout from "../../layouts/DashboardLayout.jsx";
 import Button from "../../components/shared/Button.jsx";
+import AccountSettings from "../AccountSettings.jsx";
 import CloseButton from "../../components/shared/ButtonClose.jsx";
 import DeleteButton from "../../components/shared/ButtonDelete.jsx";
 import SaveButton from "../../components/shared/ButtonSave.jsx";
@@ -69,7 +70,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
   const [reviewError, setReviewError] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteDraft, setInviteDraft] = useState({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
+  const [inviteDraft, setInviteDraft] = useState({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "", pin: "" });
   const [inviteError, setInviteError] = useState("");
   const [inviting, setInviting] = useState(false);
 
@@ -152,11 +153,12 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
     setInviteError("");
     if (inviteDraft.password.length < 8) return setInviteError("Sandi awal minimal 8 karakter.");
     if (inviteDraft.password !== inviteDraft.passwordConfirmation) return setInviteError("Konfirmasi sandi belum sama.");
+    if (inviteDraft.role === "admin" && !/^\d{6}$/.test(inviteDraft.pin)) return setInviteError("PIN Admin harus terdiri dari 6 angka.");
     setInviting(true);
     try {
-      await createAuthAccount({ email: inviteDraft.email, name: inviteDraft.name, requestedRole: inviteDraft.role, password: inviteDraft.password });
+      await createAuthAccount({ email: inviteDraft.email, name: inviteDraft.name, requestedRole: inviteDraft.role, password: inviteDraft.password, pin: inviteDraft.pin });
       await refresh();
-      setInviteDraft({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "" });
+      setInviteDraft({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "", pin: "" });
       setInviteOpen(false);
       onToast("Akun telah dibuat");
     } catch (error) {
@@ -171,7 +173,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
     if (inviting) return;
     setInviteOpen(false);
     setInviteError("");
-    setInviteDraft((current) => ({ ...current, password: "", passwordConfirmation: "" }));
+    setInviteDraft((current) => ({ ...current, password: "", passwordConfirmation: "", pin: "" }));
   }
 
   function openAccountModal(profile) {
@@ -366,9 +368,10 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
         <form className="admin-action-form" onSubmit={sendInvite}>
           <label className="owner-form-field">Nama lengkap<input value={inviteDraft.name} maxLength="80" required onChange={(event) => setInviteDraft((current) => ({ ...current, name: event.target.value }))} /></label>
           <label className="owner-form-field">Email<input type="email" autoComplete="email" value={inviteDraft.email} required onChange={(event) => setInviteDraft((current) => ({ ...current, email: event.target.value }))} /></label>
-          <label className="owner-form-field">Peran<select value={inviteDraft.role} onChange={(event) => setInviteDraft((current) => ({ ...current, role: event.target.value }))}>{!ownerExists ? <option value="pemilik">Pemilik</option> : <><option value="karyawan">Karyawan</option><option value="pemilik">Pemilik</option><option value="admin">Admin</option></>}</select></label>
+          <label className="owner-form-field">Peran<select value={inviteDraft.role} onChange={(event) => setInviteDraft((current) => ({ ...current, role: event.target.value, pin: "" }))}>{!ownerExists ? <option value="pemilik">Pemilik</option> : <><option value="karyawan">Karyawan</option><option value="pemilik">Pemilik</option><option value="admin">Admin</option></>}</select></label>
           <label className="owner-form-field">Sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.password} onChange={(event) => setInviteDraft((current) => ({ ...current, password: event.target.value }))} /></label>
           <label className="owner-form-field">Ulangi sandi awal<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={inviteDraft.passwordConfirmation} onChange={(event) => setInviteDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>
+          {inviteDraft.role === "admin" && <label className="owner-form-field">PIN Admin awal (6 angka)<input type="password" inputMode="numeric" pattern="[0-9]{6}" minLength="6" maxLength="6" autoComplete="new-password" required value={inviteDraft.pin} onChange={(event) => setInviteDraft((current) => ({ ...current, pin: event.target.value.replace(/\D/g, "").slice(0, 6) }))} /></label>}
           <p className="admin-edit-note">Email tidak dikirim. Pastikan alamatnya benar, lalu sampaikan sandi awal kepada pengguna. {!ownerExists && "Buat akun Pemilik sebelum menambahkan akun lain."}</p>
           <p className="account-settings-error" role="alert">{inviteError}</p>
           <footer className="owner-dialog-actions"><CloseButton disabled={inviting} onClick={closeInvite}>Batal</CloseButton><SaveButton disabled={inviting}>{inviting ? "Membuat akun..." : "Buat akun"}</SaveButton></footer>
@@ -729,7 +732,7 @@ function AdminApp() {
           </main>
         )}
         {activePage === "logs" && <AdminAccountLogs />}
-        {activePage === "settings" && <AdminPinSettings onToast={showToast} />}
+        {activePage === "settings" && <><AccountSettings onToast={showToast} /><AdminPinSettings onToast={showToast} /></>}
       </DashboardLayout>
       {!unlocked && <AdminPinGate pin={pin} onPinChange={(value) => { setPin(value); setPinError(""); setPinRequestSent(false); }} onSubmit={submitPin} onForgot={requestPinRecovery} error={pinError} status={runtimeStatus} disabled={!runtimeReady || pinSubmitting} submitting={pinSubmitting} requestSent={pinRequestSent} />}
       <div id="toast" className={`toast${toast ? " show" : ""}`} data-testid="toast" role="status" aria-live="polite">{toast}</div>

@@ -467,6 +467,19 @@ async function derivePinHash(pin, saltBytes, iterations = PIN_HASH_ITERATIONS) {
   return toBase64(new Uint8Array(bits));
 }
 
+export async function createAdminPinRecord(pin) {
+  if (!PIN_PATTERN.test(String(pin || ""))) {
+    throw new Error("PIN admin harus terdiri dari 6 angka.");
+  }
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return {
+    salt: toBase64(salt),
+    hash: await derivePinHash(String(pin), salt),
+    iterations: PIN_HASH_ITERATIONS,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function sameText(first, second) {
   if (first.length !== second.length) return false;
   let diff = 0;
