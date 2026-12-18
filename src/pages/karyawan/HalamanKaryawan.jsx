@@ -44,7 +44,7 @@ function catalogFromProducts(products) {
     priceGoFood: Number(product.priceGoFood) || 0,
     priceGrabFood: Number(product.priceGrabFood) || 0,
     priceShopeeFood: Number(product.priceShopeeFood) || 0,
-    cat: product.category || "Makanan",
+    cat: product.type === "paket" ? "Paket" : product.category || "Makanan",
     type: product.type || "satuan",
     composition: product.composition || [],
     stock: availableProductStock(product, products),
@@ -384,7 +384,7 @@ export default function HalamanKaryawan() {
         <section className="order__left">
           <PencarianKategori
             search={{ id: "searchInput", value: search, onChange: (event) => setSearch(event.target.value), placeholder: "Cari nama menu...", filterId: "clearSearch", filterLabel: "Hapus pencarian", onClear: () => setSearch(""), className: "search", showFilter: true, testId: "menu-search-input" }}
-            category={{ categories: ["Semua", "Makanan", "Minuman", "Tambahan"], selected: category, onChange: setCategory, count: `${visibleMenus.length} menu tersedia`, heading: "Kategori", containerId: "chips", className: "chips" }}
+            category={{ categories: ["Semua", "Makanan", "Minuman", "Tambahan", "Paket"], selected: category, onChange: setCategory, count: `${visibleMenus.length} menu tersedia`, heading: "Kategori", containerId: "chips", className: "chips" }}
           />
           <div className="grid" id="menuGrid" data-testid="menu-grid"><DaftarKartuMenu menus={visibleMenus} onAdd={addMenu} /></div>
         </section>
