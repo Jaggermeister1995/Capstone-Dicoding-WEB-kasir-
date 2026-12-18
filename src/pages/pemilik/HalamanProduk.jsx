@@ -26,6 +26,8 @@ export default function ProductPage() {
   const [category, setCategory] = useState("Semua");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editor, setEditor] = useState({ open: false, product: null, type: "satuan" });
+  const [productTypePickerOpen, setProductTypePickerOpen] = useState(false);
+  const hasUnitProducts = products.some((product) => product.type === "satuan");
 
   useEffect(() => {
     return subscribeToProducts((nextProducts) => {
@@ -33,6 +35,26 @@ export default function ProductPage() {
       setSelectedIds(new Set());
     });
   }, []);
+
+  useEffect(() => {
+    if (!productTypePickerOpen) return undefined;
+    document.body.classList.add("owner-modal-open");
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setProductTypePickerOpen(false);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.classList.remove("owner-modal-open");
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [productTypePickerOpen]);
+
+  function chooseProductType(type) {
+    if (type === "paket" && !hasUnitProducts) return;
+    setSelectedIds(new Set());
+    setProductTypePickerOpen(false);
+    setEditor({ open: true, product: null, type });
+  }
 
   const visibleProducts = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("id-ID");
@@ -154,13 +176,14 @@ export default function ProductPage() {
         <div className="product-filters" id="productFilters" aria-label="Filter kategori produk"><span>Kategori:</span>{CATEGORIES.map((item) => <Button variant="neutral" type="button" key={item} data-product-filter={item} data-testid={`product-filter-${item.toLowerCase()}`} className={category === item ? "active" : ""} aria-pressed={category === item} onClick={() => { setCategory(item); setSelectedIds(new Set()); }}>{item}</Button>)}</div>
       </div>
       <section className="owner-panel product-panel">
-        <header className="owner-panel-heading"><div><h2>Daftar produk</h2><p>Atur stok menu satuan dan susun menu paket dari bahan yang tersedia.</p></div><div className="product-result-count" id="productFooterCount">{visibleProducts.length} produk <AddButton onClick={() => { setSelectedIds(new Set()); setEditor({ open: true, product: null, type: "satuan" }); }}>Buat menu satuan</AddButton> <AddButton disabled={!products.some((product) => product.type === "satuan")} onClick={() => { setSelectedIds(new Set()); setEditor({ open: true, product: null, type: "paket" }); }}>Buat menu paket</AddButton></div></header>
+        <header className="owner-panel-heading"><div><h2>Daftar produk</h2><p>Atur stok menu satuan dan susun menu paket dari bahan yang tersedia.</p></div><div className="product-result-count" id="productFooterCount">{visibleProducts.length} produk <AddButton onClick={() => setProductTypePickerOpen(true)}>Tambah Produk</AddButton></div></header>
         <Tabel_Produk products={visibleProducts} allProducts={products} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onEdit={(product) => setEditor({ open: true, product, type: product.type || "satuan" })} />
         <footer className="product-footer"><div className="product-footer-info"><span id="productSelectionHint" aria-live="polite">{selectedIds.size} produk dipilih</span></div><div className="product-footer-actions">
           <DeleteButton id="deleteSelectedProductButton" disabled={!selectedIds.size} onClick={deleteSelectedProducts}>Hapus produk</DeleteButton>
           <Button id="freezeSelectedProductsButton" type="button" className="admin-state-btn" disabled={!selectedIds.size} onClick={toggleFrozenSelectedProducts}>{allSelectedProductsFrozen ? "Aktifkan Menu" : "Bekukan Menu"}</Button>
         </div></footer>
       </section>
+      {productTypePickerOpen && <div className="owner-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setProductTypePickerOpen(false); }}><div className="owner-modal-backdrop" onClick={() => setProductTypePickerOpen(false)} /><section className="owner-dialog product-type-picker" role="dialog" aria-modal="true" aria-labelledby="productTypePickerTitle"><header className="owner-dialog-heading"><div><h2 id="productTypePickerTitle">Tambah Produk</h2><p>Pilih jenis produk yang akan ditambahkan.</p></div><button type="button" className="owner-modal-x" aria-label="Tutup" onClick={() => setProductTypePickerOpen(false)}>×</button></header><div className="product-type-choice-grid"><button type="button" className="product-type-choice" onClick={() => chooseProductType("satuan")}><span className="product-type-choice-icon" aria-hidden="true">＋</span><span><b>Menu satuan</b><small>Menu dengan stok yang dicatat langsung.</small></span></button><button type="button" className="product-type-choice" disabled={!hasUnitProducts} onClick={() => chooseProductType("paket")}><span className="product-type-choice-icon" aria-hidden="true">▧</span><span><b>Menu paket</b><small>{hasUnitProducts ? "Susun dari menu satuan yang sudah terdaftar." : "Tambahkan menu satuan terlebih dahulu."}</small></span></button></div></section></div>}
       {editor.open && <ProductEditPopup key={editor.product?.id || `new-${editor.type}`} product={editor.product} products={products} initialType={editor.type} onClose={() => setEditor({ open: false, product: null, type: "satuan" })} onSave={saveProduct} />}
     </div>
   );
