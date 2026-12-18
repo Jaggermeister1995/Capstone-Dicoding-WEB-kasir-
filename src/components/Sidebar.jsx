@@ -65,6 +65,7 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
     } catch { return false; }
   });
   const [hasAdminSettingRequest, setHasAdminSettingRequest] = useState(false);
+  const [hasNewAdminAccountRequest, setHasNewAdminAccountRequest] = useState(false);
   const [pendingCredentialCount, setPendingCredentialCount] = useState(0);
   const [displayName, setDisplayName] = useState(() => {
     try { return JSON.parse(localStorage.getItem("webkasir_session") || "{}").name || "Razan"; }
@@ -90,6 +91,11 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
     const onAdminSettingRequests = (event) => setHasAdminSettingRequest(Number(event.detail?.pendingCount) > 0);
     window.addEventListener("webkasir:admin-setting-requests", onAdminSettingRequests);
     return () => window.removeEventListener("webkasir:admin-setting-requests", onAdminSettingRequests);
+  }, []);
+  useEffect(() => {
+    const onNewAdminAccounts = (event) => setHasNewAdminAccountRequest(Number(event.detail?.pendingCount) > 0);
+    window.addEventListener("webkasir:new-admin-accounts", onNewAdminAccounts);
+    return () => window.removeEventListener("webkasir:new-admin-accounts", onNewAdminAccounts);
   }, []);
   useEffect(() => {
     const refreshRecoveryBadge = (event) => {
@@ -127,7 +133,7 @@ export default function Sidebar({ role = "employee", activePage, onNavigate, onH
             return (
             <a key={testId} href={normalizedRole === "admin" && testId === "nav-admin" ? "#akun" : "#"} className={isActive ? "active" : undefined} aria-current={isActive ? "page" : undefined} data-react-managed="true" data-testid={testId} data-page-title={pageTitles[normalizedRole][testId]} onClick={(event) => { event.preventDefault(); onNavigate?.(pageKey); }}>
               <Icon name={icon} />{label}
-              {normalizedRole === "owner" && testId === "nav-karyawan" && <span className="nav-notification-badge" id="adminRecoveryBadge" hidden={!hasAdminRecovery && !hasAdminSettingRequest} aria-label={hasAdminRecovery || hasAdminSettingRequest ? "Ada permintaan akun Admin" : undefined}>!</span>}
+              {normalizedRole === "owner" && testId === "nav-karyawan" && <span className="nav-notification-badge" id="adminRecoveryBadge" hidden={!hasAdminRecovery && !hasAdminSettingRequest && !hasNewAdminAccountRequest} aria-label={hasAdminRecovery || hasAdminSettingRequest || hasNewAdminAccountRequest ? "Ada permintaan akun Admin" : undefined}>!</span>}
               {normalizedRole === "admin" && testId === "nav-admin" && <span className="nav-notification-badge" hidden={!pendingCredentialCount} aria-label={pendingCredentialCount ? `${pendingCredentialCount} permintaan verifikasi akun` : undefined}>{pendingCredentialCount}</span>}
             </a>
           );})}

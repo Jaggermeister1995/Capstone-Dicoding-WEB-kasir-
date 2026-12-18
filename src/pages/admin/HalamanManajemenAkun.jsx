@@ -162,11 +162,11 @@ function SupabaseAccountManager({ currentUserId = "", onToast, onOwnerStatus }) 
     if (inviteDraft.role === "admin" && !/^\d{6}$/.test(inviteDraft.pin)) return setInviteError("PIN Admin harus terdiri dari 6 angka.");
     setInviting(true);
     try {
-      await createAuthAccount({ email: inviteDraft.email, name: inviteDraft.name, requestedRole: inviteDraft.role, password: inviteDraft.password, pin: inviteDraft.pin });
+      const created = await createAuthAccount({ email: inviteDraft.email, name: inviteDraft.name, requestedRole: inviteDraft.role, password: inviteDraft.password, pin: inviteDraft.pin });
       await refresh();
       setInviteDraft({ name: "", email: "", role: "karyawan", password: "", passwordConfirmation: "", pin: "" });
       setInviteOpen(false);
-      onToast("Akun telah dibuat");
+      onToast(created.pendingOwnerApproval ? "Akun Admin dibuat dan menunggu persetujuan Pemilik." : "Akun telah dibuat");
     } catch (error) {
       reportAppError(error.message || "Akun belum dapat dibuat.");
       setInviteError(error.message || "Akun belum dapat dibuat.");
@@ -377,7 +377,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast, onOwnerStatus }) 
         </form>
       </AdminModal>}
 
-      {inviteOpen && <AdminModal title="Buat akun baru" description="Akun langsung aktif tanpa verifikasi email atau persetujuan tambahan." onClose={closeInvite} initialFocus>
+      {inviteOpen && <AdminModal title="Buat akun baru" description={inviteDraft.role === "admin" ? "Akun Admin baru aktif setelah disetujui Pemilik." : "Akun langsung aktif tanpa verifikasi email atau persetujuan tambahan."} onClose={closeInvite} initialFocus>
         <form className="admin-action-form" onSubmit={sendInvite}>
           <label className="owner-form-field">Nama lengkap<input value={inviteDraft.name} maxLength="80" required onChange={(event) => setInviteDraft((current) => ({ ...current, name: event.target.value }))} /></label>
           <label className="owner-form-field">Email<input type="email" autoComplete="email" value={inviteDraft.email} required onChange={(event) => setInviteDraft((current) => ({ ...current, email: event.target.value }))} /></label>
@@ -398,6 +398,7 @@ function statusFor(profile) {
   const emailConfirmed = profile.email_confirmed ?? profile.emailConfirmed;
   if (!emailConfirmed) return "Belum aktif";
   if (profile.frozen) return "Dibekukan";
+  if (profile.role === "admin" && !profile.approved && !profile.approved_by_owner) return "Menunggu persetujuan Pemilik";
   return profile.approved ? "Aktif" : "Belum aktif";
 }
 

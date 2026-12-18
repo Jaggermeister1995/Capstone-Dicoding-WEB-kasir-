@@ -206,6 +206,15 @@ export async function createAuthAccount({ email, name, requestedRole, password, 
   });
 }
 
+export async function reviewNewAdminAccount({ userId, decision }) {
+  return apiRequest("accounts/admin-approval", {
+    method: "POST",
+    body: { userId, decision },
+    authError: "Sesi Pemilik berakhir. Masuk kembali untuk memeriksa akun Admin.",
+    fallbackError: "Persetujuan akun Admin belum dapat diproses.",
+  });
+}
+
 export async function manageAuthAccount({ userId, action }) {
   return apiRequest("accounts/manage", {
     method: "POST",

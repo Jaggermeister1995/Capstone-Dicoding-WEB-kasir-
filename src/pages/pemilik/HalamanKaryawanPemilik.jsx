@@ -3,7 +3,7 @@ import Tabel from "../../components/shared/Tabel.jsx";
 import { readTransactions, subscribeToTransactions } from "../../services/transactionStorage.js";
 import { deleteSalesTransaction } from "../../services/supabaseSales.js";
 import { loadSyncRuntime } from "../../services/runtimeScripts.js";
-import { listAuthProfiles, listCredentialChangeRequests, reviewCredentialChangeRequest } from "../../services/supabaseAuth.js";
+import { listAuthProfiles, listCredentialChangeRequests, reviewCredentialChangeRequest, reviewNewAdminAccount } from "../../services/supabaseAuth.js";
 import { reportAppError } from "../../services/serviceErrors.js";
 
 const TRANSACTION_DELETE_REQUESTS_KEY = "webkasir_transaction_delete_requests";
@@ -65,6 +65,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
   const [adminSettingRequests, setAdminSettingRequests] = useState([]);
   const [adminSettingRequestError, setAdminSettingRequestError] = useState("");
   const [reviewingAdminRequest, setReviewingAdminRequest] = useState("");
+  const [reviewingNewAdmin, setReviewingNewAdmin] = useState("");
   const [transactions, setTransactions] = useState(readTransactions);
   const [deleteRequests, setDeleteRequests] = useState(() => readRequests(TRANSACTION_DELETE_REQUESTS_KEY));
   const [recoveryRequests, setRecoveryRequests] = useState(() => readRequests(ADMIN_RECOVERY_REQUESTS_KEY));
@@ -104,10 +105,27 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     } finally { setReviewingAdminRequest(""); }
   }
 
+  async function decideNewAdminAccount(profile, decision) {
+    setReviewingNewAdmin(profile.id);
+    try {
+      await reviewNewAdminAccount({ userId: profile.id, decision });
+      setAuthProfiles(await listAuthProfiles());
+      onToast(decision === "approve"
+        ? `Akun Admin ${profile.name || profile.email} disetujui dan sudah aktif.`
+        : `Permintaan akun Admin ${profile.name || profile.email} ditolak dan akunnya dihapus.`);
+    } catch (error) {
+      reportAppError(error.message || "Persetujuan akun Admin belum tersimpan.");
+      setProfileLoadError(error.message || "Persetujuan akun Admin belum tersimpan.");
+    } finally { setReviewingNewAdmin(""); }
+  }
+
   useEffect(() => {
     const refreshProfiles = async () => {
       try {
-        setAuthProfiles(await listAuthProfiles());
+        const profiles = await listAuthProfiles();
+        setAuthProfiles(profiles);
+        const pendingAdmins = profiles.filter((profile) => profile.role === "admin" && !profile.approved && !profile.approved_by_owner);
+        window.dispatchEvent(new CustomEvent("webkasir:new-admin-accounts", { detail: { pendingCount: pendingAdmins.length } }));
         setProfileLoadError("");
       } catch (error) {
         reportAppError(error.message || "Daftar akun Supabase belum dapat dimuat.");
@@ -131,6 +149,9 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("webkasir-transactions-change", refresh);
     window.addEventListener("focus", refreshProfiles);
+    const profileTimer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refreshProfiles();
+    }, 10000);
     window.addEventListener("focus", refreshAdminSettingRequests);
     const requestTimer = window.setInterval(() => {
       if (document.visibilityState !== "hidden") void refreshAdminSettingRequests();
@@ -142,6 +163,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("webkasir-transactions-change", refresh);
       window.removeEventListener("focus", refreshProfiles);
+      window.clearInterval(profileTimer);
       window.removeEventListener("focus", refreshAdminSettingRequests);
       window.clearInterval(requestTimer);
       unsubscribeTransactions();
@@ -150,6 +172,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
 
   const allAccounts = authProfiles.map((profile) => [profile.email, profile]);
   const activeEmployees = allAccounts.filter(([, user]) => user.role === "karyawan" && user.approved !== false);
+  const pendingAdminAccounts = authProfiles.filter((profile) => profile.role === "admin" && !profile.approved && !profile.approved_by_owner);
   const pendingDeleteRequests = deleteRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingRecoveryRequests = recoveryRequests.filter((request) => request.status === "pending").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
   const pendingAccountRequests = accountRequests.filter((request) => request.status === "pending" && request.role === "karyawan").sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
@@ -491,6 +514,35 @@ export default function HalamanKaryawanPemilik({ onToast }) {
 
   return (
     <main className="content owner-employees" id="ownerEmployeesView">
+      {(pendingAdminAccounts.length > 0 || pendingDeleteRequests.length > 0) && <section className="owner-panel employee-pending-panel" aria-labelledby="verificationRequestsTitle">
+        <header className="owner-panel-heading"><div><h2 id="verificationRequestsTitle">Permintaan verifikasi</h2><p>Tinjau penghapusan pesanan atau persetujuan akun Admin baru.</p></div><span>{(pendingAdminAccounts.length + pendingDeleteRequests.length).toLocaleString("id-ID")} permintaan</span></header>
+        <div className="employee-pending-list">
+          {pendingAdminAccounts.map((profile) => {
+            const isBusy = reviewingNewAdmin === profile.id;
+            return <article className="employee-pending-card" key={`new-admin-${profile.id}`}>
+              <span className="employee-avatar">A</span>
+              <span className="employee-pending-identity"><b>Akun Admin baru · {profile.name || "Admin"}</b><small>{profile.email} · {dateTime(profile.created_at)}<br />Akun belum bisa digunakan sebelum disetujui.</small></span>
+              <div className="employee-pending-actions">
+                <button type="button" className="owner-primary-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "approve")}>{isBusy ? "Memproses..." : "Setujui"}</button>
+                <button type="button" className="admin-delete-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "reject")}>Tolak</button>
+              </div>
+            </article>;
+          })}
+          {pendingDeleteRequests.map((request) => {
+            const transaction = transactions.find((item) => item.id === request.transactionId);
+            const summary = transaction ? (transaction.items || []).map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ""}`).join(", ") : "Pesanan sudah tidak ditemukan";
+            return <article className="employee-pending-card" key={`delete-order-${request.id}`}>
+              <span className="employee-avatar">{String(request.requesterName || "K").trim().slice(0, 1).toUpperCase()}</span>
+              <span className="employee-pending-identity"><b>Hapus pesanan · {request.requesterName || "Karyawan"}</b><small>{request.requesterEmail} · {dateTime(request.requestedAt)}<br />{request.transactionId} · {summary} · {transaction ? rupiah(transaction.total) : "—"}</small></span>
+              <div className="employee-pending-actions">
+                <button type="button" className="owner-primary-btn" disabled={!transaction} onClick={() => { setDialog({ type: "transaction-delete", requestId: request.id }); setDialogError(""); }}>Tinjau &amp; hapus</button>
+                <button type="button" className="admin-delete-btn" onClick={() => rejectDeleteRequest(request.id)}>Tolak</button>
+              </div>
+            </article>;
+          })}
+        </div>
+      </section>}
+
       {(adminSettingRequests.length > 0 || adminSettingRequestError) && <section className="owner-panel employee-pending-panel" aria-labelledby="adminSettingsRequestsTitle">
         <header className="owner-panel-heading">
           <div><h2 id="adminSettingsRequestsTitle">Permintaan pengaturan Admin</h2><p>Perubahan nama, email, dan kata sandi Admin menunggu persetujuan Pemilik.</p></div>
@@ -514,15 +566,6 @@ export default function HalamanKaryawanPemilik({ onToast }) {
             </article>;
           })}
         </div>
-      </section>}
-
-      {pendingDeleteRequests.length > 0 && <section className="owner-panel employee-pending-panel">
-        <header className="owner-panel-heading"><div><h2>Permintaan hapus pesanan</h2><p>Pesanan Karyawan hanya dihapus setelah Pemilik menyetujui.</p></div><span>{pendingDeleteRequests.length.toLocaleString("id-ID")} permintaan</span></header>
-        <div className="employee-pending-list">{pendingDeleteRequests.map((request) => {
-          const transaction = transactions.find((item) => item.id === request.transactionId);
-          const summary = transaction ? (transaction.items || []).map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ""}`).join(", ") : "Pesanan sudah tidak ditemukan";
-          return <article className="employee-pending-card" key={request.id}><span className="employee-avatar">{String(request.requesterName || "K").trim().slice(0, 1).toUpperCase()}</span><span className="employee-pending-identity"><b>{request.requesterName || "Karyawan"} · {request.transactionId}</b><small>{request.requesterEmail} · {dateTime(request.requestedAt)}<br />{summary} · {transaction ? rupiah(transaction.total) : "—"}</small></span><button type="button" className="owner-primary-btn" disabled={!transaction} onClick={() => { setDialog({ type: "transaction-delete", requestId: request.id }); setDialogError(""); }}>Tinjau &amp; hapus</button><button type="button" className="admin-delete-btn" onClick={() => rejectDeleteRequest(request.id)}>Tolak</button></article>;
-        })}</div>
       </section>}
 
       {pendingCredentialRequests.length > 0 && <section className="owner-panel employee-pending-panel" id="accountRequestsPanel">

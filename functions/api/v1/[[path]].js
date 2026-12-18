@@ -519,7 +519,15 @@ export async function onRequest(context) {
         const profileResponse = await fetch(`${config.url}/rest/v1/profiles?${profileQuery}`, {
           method: "PATCH",
           headers: { apikey: secret, Authorization: `Bearer ${secret}`, "Content-Type": "application/json", Prefer: "return=representation" },
-          body: JSON.stringify({ role: requestedRole, requested_role: requestedRole, approved: true, approved_by_admin: true, approved_by_owner: true, frozen: false, updated_at: new Date().toISOString() }),
+          body: JSON.stringify({
+            role: requestedRole,
+            requested_role: requestedRole,
+            approved: requestedRole !== "admin",
+            approved_by_admin: true,
+            approved_by_owner: requestedRole !== "admin",
+            frozen: false,
+            updated_at: new Date().toISOString(),
+          }),
         });
         const savedProfiles = profileResponse.ok ? await profileResponse.json() : [];
         profileSaved = profileResponse.ok && savedProfiles.length > 0;
@@ -528,7 +536,41 @@ export async function onRequest(context) {
         try { await client.auth.admin.deleteUser(data.user.id); } catch {}
         return json({ error: "Profil akun belum dapat diaktifkan. Akun baru dibatalkan; coba lagi." }, 502);
       }
-      return json({ ok: true, userId: data.user?.id });
+      return json({ ok: true, userId: data.user?.id, pendingOwnerApproval: requestedRole === "admin" });
+    }
+    if (path === "accounts/admin-approval" && request.method === "POST") {
+      if (auth.profile.role !== "pemilik") return json({ error: "Hanya Pemilik yang dapat menyetujui akun Admin baru." }, 403);
+      const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return json({ error: "Layanan persetujuan akun belum dikonfigurasi di Cloudflare." }, 503);
+      const body = await readJson(request);
+      const userId = String(body?.userId || "");
+      const decision = String(body?.decision || "");
+      if (!/^[0-9a-f-]{36}$/i.test(userId) || !["approve", "reject"].includes(decision)) {
+        return json({ error: "Permintaan persetujuan akun Admin tidak valid." }, 400);
+      }
+
+      try {
+        const target = await findProfile(config.url, secret, userId);
+        if (!target || target.role !== "admin") return json({ error: "Akun Admin tidak ditemukan." }, 404);
+        if (target.approved) return json({ error: "Akun Admin ini sudah aktif." }, 409);
+        if (decision === "reject") {
+          const { error } = await adminClient(config.url, secret).auth.admin.deleteUser(userId);
+          if (error) return json({ error: error.message || "Akun Admin belum dapat ditolak." }, 502);
+          return json({ ok: true, deleted: true });
+        }
+
+        const query = new URLSearchParams({ id: `eq.${userId}`, role: "eq.admin", approved: "eq.false" });
+        const response = await fetch(`${config.url}/rest/v1/profiles?${query}`, {
+          method: "PATCH",
+          headers: { apikey: secret, Authorization: `Bearer ${secret}`, "Content-Type": "application/json", Prefer: "return=representation" },
+          body: JSON.stringify({ approved: true, approved_by_owner: true, updated_at: new Date().toISOString() }),
+        });
+        const updated = response.ok ? await response.json() : [];
+        if (!response.ok || !updated.length) return json({ error: "Persetujuan akun Admin belum dapat disimpan." }, 502);
+        return json({ ok: true, approved: true });
+      } catch (error) {
+        return json({ error: error.message || "Permintaan persetujuan akun Admin belum dapat diproses." }, 502);
+      }
     }
     if (path === "accounts/manage" && request.method === "POST") {
       return await manageAccount(request, env, config.url, { ...auth, user: auth.user });
