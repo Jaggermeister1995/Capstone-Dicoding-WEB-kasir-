@@ -72,6 +72,19 @@ export async function listAllAuthUsers(client) {
   return users;
 }
 
+export async function hasActiveOwner({ client, url, secret }) {
+  const query = new URLSearchParams({ select: "id", role: "eq.pemilik", approved: "eq.true", frozen: "eq.false" });
+  const response = await fetch(`${url}/rest/v1/profiles?${query}`, {
+    headers: { apikey: secret, Authorization: `Bearer ${secret}` },
+  });
+  if (!response.ok) throw new Error("Status akun Pemilik belum dapat diperiksa di Supabase.");
+  const profiles = await response.json();
+  if (!profiles.length) return false;
+  const ownerIds = new Set(profiles.map((profile) => profile.id));
+  const users = await listAllAuthUsers(client);
+  return users.some((user) => ownerIds.has(user.id) && Boolean(user.email_confirmed_at || user.confirmed_at));
+}
+
 export async function verifySupabasePassword({ url, publishableKey, email, password }) {
   const response = await fetch(`${url}/auth/v1/token?grant_type=password`, {
     method: "POST",
@@ -92,6 +105,7 @@ function sanitizeCredentialRequest(entry, user, profile) {
     role: profile?.role || user.user_metadata?.requested_role || "karyawan",
     type: entry.type,
     newEmail: entry.newEmail || "",
+    newName: entry.newName || "",
     status: entry.status || "pending",
     requestedAt: entry.requestedAt || "",
     reviewedAt: entry.reviewedAt || "",
@@ -102,13 +116,13 @@ function sanitizeCredentialRequest(entry, user, profile) {
 function readUserRequestEntries(user) {
   const raw = user?.app_metadata?.credential_requests;
   if (!raw || typeof raw !== "object") return [];
-  return ["email", "password"]
+  return ["email", "password", "name"]
     .map((slot) => raw[slot])
     .filter((entry) => entry && typeof entry === "object" && entry.id && entry.type);
 }
 
 export async function listCredentialChangeRequestsForActor({ client, url, secret, actorUser, actorProfile }) {
-  if (actorProfile.role === "admin") {
+  if (["admin", "pemilik"].includes(actorProfile.role)) {
     const [users, profilesResponse] = await Promise.all([
       listAllAuthUsers(client),
       fetch(`${url}/rest/v1/profiles?select=id,email,name,role`, {
@@ -118,9 +132,16 @@ export async function listCredentialChangeRequestsForActor({ client, url, secret
     if (!profilesResponse.ok) throw new Error("Profil akun Supabase belum dapat dimuat.");
     const profiles = new Map((await profilesResponse.json()).map((profile) => [profile.id, profile]));
     return users
-      .flatMap((user) => readUserRequestEntries(user)
-        .filter((entry) => entry.status === "pending")
-        .map((entry) => sanitizeCredentialRequest(entry, user, profiles.get(user.id))))
+      .flatMap((user) => {
+        const profile = profiles.get(user.id);
+        const targetRole = profile?.role || user.user_metadata?.requested_role || "karyawan";
+        const ownRequest = user.id === actorUser.id;
+        const forOwner = actorProfile.role === "pemilik" && targetRole === "admin";
+        const forAdmin = actorProfile.role === "admin" && targetRole !== "admin";
+        return readUserRequestEntries(user)
+          .filter((entry) => ownRequest || ((forOwner || forAdmin) && entry.status === "pending"))
+          .map((entry) => sanitizeCredentialRequest(entry, user, profile));
+      })
       .sort((a, b) => String(b.requestedAt || "").localeCompare(String(a.requestedAt || "")));
   }
 
@@ -134,14 +155,18 @@ export async function listCredentialChangeRequestsForActor({ client, url, secret
 export async function submitCredentialChangeRequest({ client, url, publishableKey, secret, actorUser, actorProfile, body }) {
   const type = body?.type;
   const currentPassword = String(body?.currentPassword || "");
-  if (!["email", "password"].includes(type)) {
-    return { status: 400, payload: { error: "Jenis permintaan harus email atau kata sandi." } };
+  if (!["email", "password", "name"].includes(type)) {
+    return { status: 400, payload: { error: "Jenis permintaan harus email, kata sandi, atau nama." } };
   }
   if (!currentPassword) {
     return { status: 400, payload: { error: "Kata sandi saat ini wajib diisi." } };
   }
   if (!actorUser.email) {
     return { status: 400, payload: { error: "Email akun tidak ditemukan." } };
+  }
+
+  if (actorProfile.role === "admin" && !(await hasActiveOwner({ client, url, secret }))) {
+    return { status: 409, payload: { error: "Perubahan akun Admin tersedia setelah akun Pemilik aktif dibuat." } };
   }
 
   const passwordValid = await verifySupabasePassword({
@@ -183,7 +208,7 @@ export async function submitCredentialChangeRequest({ client, url, publishableKe
       requestedAt: nowIso,
       status: "pending",
     };
-  } else {
+  } else if (type === "password") {
     const newPassword = String(body?.newPassword || "");
     if (newPassword.length < 8 || newPassword.length > 128) {
       return { status: 400, payload: { error: "Kata sandi baru minimal 8 karakter." } };
@@ -192,6 +217,18 @@ export async function submitCredentialChangeRequest({ client, url, publishableKe
       id: globalThis.crypto.randomUUID(),
       type: "password",
       encryptedPassword: await encryptSecret(secret, newPassword),
+      requestedAt: nowIso,
+      status: "pending",
+    };
+  } else {
+    const newName = String(body?.newName || "").trim();
+    if (!newName || newName.length > 80) {
+      return { status: 400, payload: { error: "Nama baru wajib diisi dan maksimal 80 karakter." } };
+    }
+    nextEntry = {
+      id: globalThis.crypto.randomUUID(),
+      type: "name",
+      newName,
       requestedAt: nowIso,
       status: "pending",
     };
@@ -217,8 +254,8 @@ export async function submitCredentialChangeRequest({ client, url, publishableKe
 }
 
 export async function reviewCredentialChangeRequest({ client, url, secret, actorUser, actorProfile, body }) {
-  if (actorProfile.role !== "admin") {
-    return { status: 403, payload: { error: "Hanya Admin yang dapat memverifikasi permintaan perubahan akun." } };
+  if (!["admin", "pemilik"].includes(actorProfile.role)) {
+    return { status: 403, payload: { error: "Hanya Admin atau Pemilik yang dapat memverifikasi permintaan perubahan akun." } };
   }
   const requestId = String(body?.requestId || "").trim();
   const decision = body?.decision;
@@ -226,14 +263,21 @@ export async function reviewCredentialChangeRequest({ client, url, secret, actor
     return { status: 400, payload: { error: "Permintaan verifikasi tidak valid." } };
   }
 
-  const users = await listAllAuthUsers(client);
+  const [users, profilesResponse] = await Promise.all([
+    listAllAuthUsers(client),
+    fetch(`${url}/rest/v1/profiles?select=id,role`, {
+      headers: { apikey: secret, Authorization: `Bearer ${secret}` },
+    }),
+  ]);
+  if (!profilesResponse.ok) throw new Error("Profil akun Supabase belum dapat dimuat.");
+  const profiles = new Map((await profilesResponse.json()).map((profile) => [profile.id, profile]));
   let targetUser = null;
   let targetSlot = "";
   let targetEntry = null;
   for (const user of users) {
     const requests = user.app_metadata?.credential_requests;
     if (!requests || typeof requests !== "object") continue;
-    for (const slot of ["email", "password"]) {
+    for (const slot of ["email", "password", "name"]) {
       const entry = requests[slot];
       if (entry?.id === requestId && entry?.status === "pending") {
         targetUser = user;
@@ -249,12 +293,22 @@ export async function reviewCredentialChangeRequest({ client, url, secret, actor
     return { status: 404, payload: { error: "Permintaan yang menunggu verifikasi tidak ditemukan." } };
   }
 
+  const targetRole = profiles.get(targetUser.id)?.role || targetUser.user_metadata?.requested_role || "karyawan";
+  if (targetRole === "admin") {
+    if (actorProfile.role !== "pemilik" || !(await hasActiveOwner({ client, url, secret }))) {
+      return { status: 403, payload: { error: "Perubahan akun Admin harus disetujui Pemilik aktif." } };
+    }
+  } else if (actorProfile.role !== "admin") {
+    return { status: 403, payload: { error: "Permintaan akun ini harus diverifikasi Admin." } };
+  }
+
   const nowIso = new Date().toISOString();
   const reviewedBy = String(actorProfile.email || actorUser.email || "admin").toLowerCase();
   const reviewedEntry = {
     id: targetEntry.id,
     type: targetEntry.type,
     ...(targetEntry.newEmail ? { newEmail: targetEntry.newEmail } : {}),
+    ...(targetEntry.newName ? { newName: targetEntry.newName } : {}),
     requestedAt: targetEntry.requestedAt,
     status: decision === "approve" ? "approved" : "rejected",
     reviewedAt: nowIso,
@@ -273,6 +327,42 @@ export async function reviewCredentialChangeRequest({ client, url, secret, actor
     if (error) return { status: 502, payload: { error: error.message || "Keputusan penolakan belum dapat disimpan." } };
     return { status: 200, payload: { ok: true, status: "rejected" } };
   }
+
+  if (targetEntry.type === "name") {
+    const newName = String(targetEntry.newName || "").trim();
+    if (!newName || newName.length > 80) {
+      return { status: 400, payload: { error: "Nama baru pada permintaan tidak valid." } };
+    }
+    const oldName = String(profiles.get(targetUser.id)?.name || targetUser.user_metadata?.name || "").trim();
+    const source = actorProfile.role === "pemilik" ? "Verifikasi Pemilik" : "Verifikasi Admin";
+    const { error: authError } = await client.auth.admin.updateUserById(targetUser.id, {
+      user_metadata: { ...(targetUser.user_metadata || {}), name: newName },
+      app_metadata: {
+        ...nextAppMetadata,
+        account_logs: appendAccountLogs(targetUser.app_metadata?.account_logs, [
+          buildAccountLog({
+            field: "nama",
+            label: "Perubahan nama",
+            oldValue: oldName || "-",
+            newValue: newName,
+            actor: reviewedBy,
+            source,
+            at: nowIso,
+          }),
+        ]),
+      },
+    });
+    if (authError) return { status: 502, payload: { error: authError.message || "Nama belum dapat diperbarui." } };
+    const profileResponse = await fetch(`${url}/rest/v1/profiles?id=eq.${encodeURIComponent(targetUser.id)}`, {
+      method: "PATCH",
+      headers: { apikey: secret, Authorization: `Bearer ${secret}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ name: newName, updated_at: nowIso }),
+    });
+    if (!profileResponse.ok) return { status: 502, payload: { error: "Nama Auth diperbarui, tetapi profil belum tersinkron." } };
+    return { status: 200, payload: { ok: true, status: "approved", type: "name", newName } };
+  }
+
+  const verificationSource = actorProfile.role === "pemilik" ? "Verifikasi Pemilik" : "Verifikasi Admin";
 
   if (targetEntry.type === "email") {
     const newEmail = String(targetEntry.newEmail || "").trim().toLowerCase();
@@ -296,7 +386,7 @@ export async function reviewCredentialChangeRequest({ client, url, secret, actor
             oldValue: oldEmail,
             newValue: newEmail,
             actor: reviewedBy,
-            source: "Verifikasi Admin",
+            source: verificationSource,
             at: nowIso,
           }),
         ]),
@@ -331,9 +421,9 @@ export async function reviewCredentialChangeRequest({ client, url, secret, actor
         buildAccountLog({
           field: "password",
           label: "Perubahan kata sandi",
-          detail: "Kata sandi diubah setelah verifikasi Admin",
+          detail: `Kata sandi diubah setelah ${actorProfile.role === "pemilik" ? "verifikasi Pemilik" : "verifikasi Admin"}`,
           actor: reviewedBy,
-          source: "Verifikasi Admin",
+          source: verificationSource,
           at: nowIso,
         }),
       ]),
@@ -373,6 +463,10 @@ export async function updateManagedAccount({ client, url, secret, actorProfile, 
   }
   const targetUser = userLookup.user;
   const currentProfile = currentProfileResponse.ok ? (await currentProfileResponse.json())[0] : null;
+
+  if (actorProfile.role === "admin" && actorProfile.id === userId) {
+    return { status: 403, payload: { error: "Perubahan akun Admin harus diajukan melalui Pengaturan Admin dan disetujui Pemilik." } };
+  }
 
   const users = await listAllAuthUsers(client);
   const conflict = users.some((user) => user.id !== userId && String(user.email || "").toLowerCase() === nextEmail);
@@ -524,9 +618,12 @@ export async function verifyAdminPin({ client, actorUser, actorProfile, body, al
   return { status: 200, payload: { ok: true } };
 }
 
-export async function updateAdminPin({ client, actorUser, actorProfile, body }) {
+export async function updateAdminPin({ client, url, secret, actorUser, actorProfile, body }) {
   if (actorProfile.role !== "admin") {
     return { status: 403, payload: { error: "Hanya Admin yang dapat mengubah PIN admin." } };
+  }
+  if (!(await hasActiveOwner({ client, url, secret }))) {
+    return { status: 409, payload: { error: "Pengaturan Admin tersedia setelah akun Pemilik aktif dibuat." } };
   }
   const currentPin = String(body?.currentPin || "");
   const newPin = String(body?.newPin || "");
@@ -572,6 +669,9 @@ export async function updateAdminPin({ client, actorUser, actorProfile, body }) 
 }
 
 export async function updateOwnProfileName({ client, url, publishableKey, secret, actorUser, actorProfile, body }) {
+  if (actorProfile.role === "admin") {
+    return { status: 403, payload: { error: "Ajukan perubahan nama melalui Pengaturan Admin agar disetujui Pemilik." } };
+  }
   const name = String(body?.name || "").trim();
   const currentPassword = String(body?.currentPassword || "");
   if (!name || name.length > 80) {

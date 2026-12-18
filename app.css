@@ -658,7 +658,7 @@ body.sb-collapsed .topbar { left: 0; }
 .owner-product-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .product-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 20px; border-top: 1px solid #f0ebe8; color: #827570; font-size: 12px; }
 .product-footer-info { display: grid; gap: 4px; }
-.product-footer-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 9px; }
+.product-footer-actions { display: grid; grid-template-columns: repeat(2, max-content); justify-content: end; align-items: center; gap: 9px; }
 .product-footer-actions button { min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 700; line-height: 1.2; }
 .product-footer-actions button:disabled { opacity: .5; cursor: not-allowed; }
 .product-frozen-note { color: #8b7c79 !important; font-weight: 700; }
@@ -858,7 +858,7 @@ body.sb-collapsed .topbar { left: 0; }
   .package-composition-row { grid-template-columns: minmax(0, 1fr) 76px; }
   .package-composition-row .owner-outline-btn { grid-column: 1 / -1; }
   .product-footer { align-items: stretch; flex-direction: column; padding: 14px; }
-  .product-footer-actions { gap: 6px; }
+  .product-footer-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .product-footer-actions button { padding-inline: 5px; font-size: 12px; }
   .expense-footer-actions { width: 100%; }
   .expense-footer-actions button { flex: 1 1 0; padding-inline: 7px; font-size: 11px; }
@@ -1082,13 +1082,17 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
 .chart-legend { display: inline-flex; align-items: center; gap: 7px; color: #71625e; font-size: 11px; }
 .chart-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--maroon-2); }
 .dashboard-sales-panel .chart { height: 190px; margin: 38px 0 0 42px; }
-.dashboard-overview .pay { padding: 22px 20px 20px; }
-.dashboard-overview .pay__body { gap: 15px; margin-top: 26px; }
-.dashboard-overview .donut { width: 112px; height: 112px; }
-.dashboard-overview .donut > div { width: 82px; height: 82px; }
-.dashboard-overview .pay__list li { gap: 8px; margin-bottom: 15px; font-size: 11px; }
-.dashboard-overview .pay__total { display: flex; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 10px; }
-.dashboard-overview .pay__total b { font-size: 11px; }
+.dashboard-overview .pay { display: flex; flex-direction: column; padding: 22px 20px 20px; }
+.dashboard-overview .pay__body { flex: 1; gap: 18px; margin-top: 20px; }
+.dashboard-overview .donut { width: clamp(132px, 14vw, 158px); height: clamp(132px, 14vw, 158px); }
+.dashboard-overview .donut > div { width: clamp(96px, 10vw, 116px); height: clamp(96px, 10vw, 116px); }
+.dashboard-overview .donut b { font-size: 25px; }
+.dashboard-overview .donut small { font-size: 11px; }
+.dashboard-overview .payment-summary-details { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; }
+.dashboard-overview .pay__list li { gap: 9px; margin-bottom: 16px; font-size: 12px; }
+.dashboard-overview .pay__list li:last-child { margin-bottom: 0; }
+.dashboard-overview .pay__total { display: flex; justify-content: space-between; gap: 8px; margin-top: 17px; padding-top: 12px; font-size: 11px; }
+.dashboard-overview .pay__total b { font-size: 13px; }
 .order-type-panel { margin-top: 16px; padding: 22px; border-color: #ece5e1; border-radius: 15px; box-shadow: 0 4px 14px rgba(70, 40, 40, .035); }
 .order-type-heading { margin-bottom: 16px; }
 .order-type-heading h2 { margin-top: 5px; font-size: 18px; letter-spacing: -.02em; }
@@ -1135,6 +1139,9 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
   .dashboard-kpis .stat--primary,
   .dashboard-kpis .stat-pair { grid-column: 1 / -1; }
   .dashboard-overview { grid-template-columns: 1fr; }
+  .dashboard-overview .pay__body { gap: clamp(20px, 4vw, 36px); }
+  .dashboard-overview .donut { width: clamp(160px, 24vw, 200px); height: clamp(160px, 24vw, 200px); }
+  .dashboard-overview .donut > div { width: 73%; height: 73%; }
 }
 
 @media (max-width: 600px) {
@@ -1153,6 +1160,8 @@ button.app-button--danger:not(.admin-delete-btn):not(.history-delete-request) { 
   .dashboard-sales-panel .chart { height: 165px; margin-left: 36px; }
   .dashboard-overview .pay { padding: 19px 15px; }
   .dashboard-overview .pay__body { gap: 12px; }
+  .dashboard-overview .donut { width: 132px; height: 132px; }
+  .dashboard-overview .donut > div { width: 96px; height: 96px; }
   .order-type-panel { padding: 17px 14px; }
   .order-chart { padding: 14px 12px; }
   .pie-chart-content { gap: 12px; }

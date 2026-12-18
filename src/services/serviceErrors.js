@@ -1,8 +1,19 @@
 export const SERVICE_ERROR_EVENT = "webkasir:service-error";
 export const SERVICE_RECOVERED_EVENT = "webkasir:service-recovered";
+export const SESSION_LOGOUT_EVENT = "webkasir:logout-start";
+
+export function beginSessionLogout() {
+  if (typeof window === "undefined") return;
+  window.__webKasirLoggingOut = true;
+  window.dispatchEvent(new CustomEvent(SESSION_LOGOUT_EVENT));
+}
+
+export function resumeSessionErrorReporting() {
+  if (typeof window !== "undefined") window.__webKasirLoggingOut = false;
+}
 
 export function reportServiceError(source, message, retry) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || window.__webKasirLoggingOut) return;
   window.__webKasirServiceErrors ||= new Map();
   const detail = { source, message, retry };
   window.__webKasirServiceErrors.set(source, detail);

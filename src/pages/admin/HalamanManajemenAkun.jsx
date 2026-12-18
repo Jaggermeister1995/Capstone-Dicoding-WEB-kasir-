@@ -57,7 +57,7 @@ function requestTimeLabel(value) {
   return value ? new Date(value).toLocaleString("id-ID") : "Baru saja";
 }
 
-function SupabaseAccountManager({ currentUserId = "", onToast }) {
+function SupabaseAccountManager({ currentUserId = "", onToast, onOwnerStatus }) {
   const [profiles, setProfiles] = useState([]);
   const [changeRequests, setChangeRequests] = useState([]);
   const [loadError, setLoadError] = useState("");
@@ -78,9 +78,10 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
     try {
       const nextRequests = await listCredentialChangeRequests();
       const list = Array.isArray(nextRequests) ? nextRequests : [];
-      setChangeRequests(list);
+      const reviewable = list.filter((item) => !(item.role === "admin" && item.userId === currentUserId));
+      setChangeRequests(reviewable);
       setRequestLoadError("");
-      window.dispatchEvent(new CustomEvent("webkasir:credential-requests", { detail: { pendingCount: list.length } }));
+      window.dispatchEvent(new CustomEvent("webkasir:credential-requests", { detail: { pendingCount: reviewable.length } }));
     } catch (error) {
       reportAppError(error.message || "Daftar permintaan verifikasi belum dapat dimuat.");
       setRequestLoadError(error.message || "Daftar permintaan verifikasi belum dapat dimuat.");
@@ -92,9 +93,11 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       const [nextProfiles] = await Promise.all([listAuthProfiles(), refreshRequests()]);
       setProfiles(nextProfiles);
       const ownerExists = nextProfiles.some((profile) => profile.role === "pemilik" && profile.approved && profile.email_confirmed && !profile.frozen);
+      onOwnerStatus(ownerExists ? "available" : "missing");
       setInviteDraft((current) => (!ownerExists && current.role !== "pemilik" ? { ...current, role: "pemilik" } : current));
       setLoadError("");
     } catch (error) {
+      onOwnerStatus("error");
       reportAppError(error.message || "Daftar akun Supabase belum dapat dimuat.");
       setLoadError(error.message || "Daftar akun Supabase belum dapat dimuat.");
     }
@@ -136,9 +139,11 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
       if (decision === "approve") {
         onToast(item.type === "email"
           ? `Email ${item.name} sah diganti menjadi ${item.newEmail}.`
-          : `Kata sandi ${item.name} sah diperbarui.`);
+          : item.type === "name"
+            ? `Nama ${item.name} sah diganti menjadi ${item.newName}.`
+            : `Kata sandi ${item.name} sah diperbarui.`);
       } else {
-        onToast(`Permintaan ganti ${item.type === "email" ? "email" : "kata sandi"} ${item.name} dihapus.`);
+        onToast(`Permintaan ganti ${item.type === "email" ? "email" : item.type === "name" ? "nama" : "kata sandi"} ${item.name} dihapus.`);
       }
     } catch (error) {
       reportAppError(error.message || "Verifikasi permintaan belum tersimpan.");
@@ -196,6 +201,10 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
   async function saveAccountEdit(event) {
     event.preventDefault();
     if (!selectedProfile) return;
+    if (selectedProfile.id === currentUserId) {
+      setEditError("Ajukan perubahan akun sendiri melalui Pengaturan Admin agar disetujui Pemilik.");
+      return;
+    }
     setEditError("");
     const nextName = editDraft.name.trim();
     const nextEmail = editDraft.email.trim().toLowerCase();
@@ -282,8 +291,8 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
           >
             <td><b>{item.name}</b><small className="employee-email">{item.email}</small></td>
             <td>{roleLabel}</td>
-            <td>{item.type === "email" ? "Ganti email" : "Ganti kata sandi"}</td>
-            <td>{detail}</td>
+            <td>{item.type === "email" ? "Ganti email" : item.type === "name" ? "Ganti nama" : "Ganti kata sandi"}</td>
+            <td>{item.type === "email" ? item.newEmail : item.type === "name" ? item.newName : detail}</td>
             <td>{requestTimeLabel(item.requestedAt)}</td>
           </tr>;
         }) : <tr><td colSpan="5" className="history-empty">Belum ada permintaan verifikasi.</td></tr>}</tbody>
@@ -294,10 +303,12 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
           <div><small>Pemohon</small><b>{selectedRequest.name}</b></div>
           <div><small>Peran</small><b>{ROLE_LABELS[selectedRequest.role] || "Karyawan"}</b></div>
           <div><small>Email akun</small><b>{selectedRequest.email}</b></div>
-          <div><small>Permintaan</small><b>{selectedRequest.type === "email" ? "Ganti email" : "Ganti kata sandi"}</b></div>
+          <div><small>Permintaan</small><b>{selectedRequest.type === "email" ? "Ganti email" : selectedRequest.type === "name" ? "Ganti nama" : "Ganti kata sandi"}</b></div>
           {selectedRequest.type === "email"
             ? <div><small>Email baru</small><b>{selectedRequest.newEmail}</b></div>
-            : <div><small>Kata sandi baru</small><b>Siap diterapkan setelah diverifikasi</b></div>}
+            : selectedRequest.type === "name"
+              ? <div><small>Nama baru</small><b>{selectedRequest.newName}</b></div>
+              : <div><small>Kata sandi baru</small><b>Siap diterapkan setelah diverifikasi</b></div>}
           <div><small>Waktu pengajuan</small><b>{requestTimeLabel(selectedRequest.requestedAt)}</b></div>
         </div>
         <p className="account-settings-error" role="alert">{reviewError}</p>
@@ -346,10 +357,11 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
 
       {selectedProfile && <AdminModal title="Edit akun" description={`${roleFor(selectedProfile)} · ${statusFor(selectedProfile)}`} onClose={closeAccountModal} initialFocus>
         <form className="admin-action-form" onSubmit={saveAccountEdit}>
-          <label className="owner-form-field">Nama lengkap<input value={editDraft.name} maxLength="80" required onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} /></label>
-          <label className="owner-form-field">Email<input type="email" autoComplete="email" value={editDraft.email} required onChange={(event) => setEditDraft((current) => ({ ...current, email: event.target.value }))} /></label>
-          <label className="owner-form-field">Kata sandi baru<input type="password" autoComplete="new-password" minLength="8" maxLength="128" placeholder="Kosongkan jika tidak ingin mengubah" value={editDraft.password} onChange={(event) => setEditDraft((current) => ({ ...current, password: event.target.value, ...(event.target.value ? {} : { passwordConfirmation: "" }) }))} /></label>
+          <label className="owner-form-field">Nama lengkap<input value={editDraft.name} maxLength="80" required readOnly={selectedProfile.id === currentUserId} onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+          <label className="owner-form-field">Email<input type="email" autoComplete="email" value={editDraft.email} required readOnly={selectedProfile.id === currentUserId} onChange={(event) => setEditDraft((current) => ({ ...current, email: event.target.value }))} /></label>
+          <label className="owner-form-field">Kata sandi baru<input type="password" autoComplete="new-password" minLength="8" maxLength="128" placeholder="Kosongkan jika tidak ingin mengubah" value={editDraft.password} disabled={selectedProfile.id === currentUserId} onChange={(event) => setEditDraft((current) => ({ ...current, password: event.target.value, ...(event.target.value ? {} : { passwordConfirmation: "" }) }))} /></label>
           {editDraft.password && <label className="owner-form-field">Ulangi kata sandi baru<input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={editDraft.passwordConfirmation} onChange={(event) => setEditDraft((current) => ({ ...current, passwordConfirmation: event.target.value }))} /></label>}
+          {selectedProfile.id === currentUserId && <p className="admin-edit-note">Ajukan perubahan akun sendiri melalui Pengaturan Admin agar disetujui Pemilik.</p>}
           <p className="account-settings-error" role="alert">{editError}</p>
           <footer className="owner-dialog-actions admin-account-modal-actions">
             {selectedProfile.id !== currentUserId && <div className="admin-modal-danger-group">
@@ -358,7 +370,7 @@ function SupabaseAccountManager({ currentUserId = "", onToast }) {
             </div>}
             <div className="admin-modal-primary-group">
               <CloseButton disabled={accountBusy} onClick={closeAccountModal}>Batal</CloseButton>
-              <SaveButton disabled={accountBusy}>{accountBusy ? "Menyimpan..." : "Simpan"}</SaveButton>
+              {selectedProfile.id !== currentUserId && <SaveButton disabled={accountBusy}>{accountBusy ? "Menyimpan..." : "Simpan"}</SaveButton>}
             </div>
           </footer>
         </form>
@@ -638,6 +650,7 @@ function AdminApp() {
   const [activePage, setActivePage] = useState("admin");
   const [session, setSession] = useState(readSession);
   const [currentUserId, setCurrentUserId] = useState("");
+  const [ownerStatus, setOwnerStatus] = useState("checking");
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeStatus, setRuntimeStatus] = useState("Menyiapkan halaman admin...");
   const [runtimeError, setRuntimeError] = useState("");
@@ -647,6 +660,17 @@ function AdminApp() {
   const [pinSubmitting, setPinSubmitting] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [toast, setToast] = useState("");
+
+  async function refreshOwnerStatus() {
+    setOwnerStatus("checking");
+    try {
+      const profiles = await listAuthProfiles();
+      const exists = profiles.some((profile) => profile.role === "pemilik" && profile.approved && profile.email_confirmed && !profile.frozen);
+      setOwnerStatus(exists ? "available" : "missing");
+    } catch {
+      setOwnerStatus("error");
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -660,6 +684,7 @@ function AdminApp() {
           window.location.replace("#/login");
           return;
         }
+        void refreshOwnerStatus();
         const currentSession = readSession();
         const nextSession = { ...currentSession, email: profile.email, role: profile.role, name: profile.name || currentSession.name };
         localStorage.setItem("webkasir_session", JSON.stringify(nextSession));
@@ -679,6 +704,13 @@ function AdminApp() {
     })();
     return () => { active = false; document.body.classList.remove("admin-pin-locked"); };
   }, []);
+
+  useEffect(() => {
+    if (activePage !== "settings") return undefined;
+    void refreshOwnerStatus();
+    const timer = window.setInterval(() => void refreshOwnerStatus(), 10000);
+    return () => window.clearInterval(timer);
+  }, [activePage]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -728,11 +760,21 @@ function AdminApp() {
       <DashboardLayout role="admin" activePage={activePage} onNavigate={setActivePage} title={pageTitle}>
         {activePage === "admin" && (
           <main className="content admin-page" id="akun">
-            <SupabaseAccountManager currentUserId={currentUserId} onToast={showToast} />
+            <SupabaseAccountManager currentUserId={currentUserId} onToast={showToast} onOwnerStatus={setOwnerStatus} />
           </main>
         )}
         {activePage === "logs" && <AdminAccountLogs />}
-        {activePage === "settings" && <div className="admin-settings-stack"><AccountSettings onToast={showToast} hideDescription /><AdminPinSettings onToast={showToast} /></div>}
+        {activePage === "settings" && (ownerStatus === "available"
+          ? <div className="admin-settings-stack"><AccountSettings onToast={showToast} hideDescription /><AdminPinSettings onToast={showToast} /></div>
+          : <section className="content admin-page"><div className="owner-panel admin-pending-panel">
+            <h2>Pengaturan Admin belum tersedia</h2>
+            <p>{ownerStatus === "missing"
+              ? "Buat dan aktifkan akun Pemilik terlebih dahulu. Setelah itu, perubahan akun Admin dapat diajukan kepada Pemilik untuk disetujui."
+              : ownerStatus === "error"
+                ? "Status akun Pemilik belum dapat diperiksa. Periksa koneksi, lalu coba lagi."
+                : "Memeriksa status akun Pemilik..."}</p>
+            {ownerStatus === "error" && <Button type="button" variant="primary" className="owner-primary-btn" onClick={() => void refreshOwnerStatus()}>Coba lagi</Button>}
+          </div></section>)}
       </DashboardLayout>
       {!unlocked && <AdminPinGate pin={pin} onPinChange={(value) => { setPin(value); setPinError(""); setPinRequestSent(false); }} onSubmit={submitPin} onForgot={requestPinRecovery} error={pinError} status={runtimeStatus} disabled={!runtimeReady || pinSubmitting} submitting={pinSubmitting} requestSent={pinRequestSent} />}
       <div id="toast" className={`toast${toast ? " show" : ""}`} data-testid="toast" role="status" aria-live="polite">{toast}</div>

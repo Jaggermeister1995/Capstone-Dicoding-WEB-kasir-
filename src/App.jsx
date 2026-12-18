@@ -4,7 +4,7 @@ import HalamanLogin from "./pages/login/HalamanLogin.jsx";
 import HalamanPemilik from "./pages/pemilik/HalamanPemilik.jsx";
 import HalamanKaryawan from "./pages/karyawan/HalamanKaryawan.jsx";
 import HalamanManajemenAkun from "./pages/admin/HalamanManajemenAkun.jsx";
-import { SERVICE_ERROR_EVENT, reportServiceError } from "./services/serviceErrors.js";
+import { SERVICE_ERROR_EVENT, SESSION_LOGOUT_EVENT, reportServiceError } from "./services/serviceErrors.js";
 import "../app.css";
 import "./login-tailwind.css";
 
@@ -36,9 +36,11 @@ export default function App() {
 
   useEffect(() => {
     const onServiceError = (event) => {
+      if (window.__webKasirLoggingOut) return;
       const { message } = event.detail || {};
       if (message) setBlockingError({ message });
     };
+    const onSessionLogout = () => setBlockingError(null);
     const onRuntimeError = (event) => {
       if (event.target !== window) return;
       reportServiceError("app", event.message || "Terjadi kesalahan pada aplikasi. Muat ulang untuk mencoba lagi.");
@@ -47,10 +49,12 @@ export default function App() {
       reportServiceError("app", event.reason?.message || "Permintaan gagal diproses. Periksa koneksi, lalu coba lagi.");
     };
     window.addEventListener(SERVICE_ERROR_EVENT, onServiceError);
+    window.addEventListener(SESSION_LOGOUT_EVENT, onSessionLogout);
     window.addEventListener("error", onRuntimeError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     return () => {
       window.removeEventListener(SERVICE_ERROR_EVENT, onServiceError);
+      window.removeEventListener(SESSION_LOGOUT_EVENT, onSessionLogout);
       window.removeEventListener("error", onRuntimeError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };

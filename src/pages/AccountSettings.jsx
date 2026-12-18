@@ -43,9 +43,14 @@ export default function AccountSettings({ onToast, hideDescription = false }) {
     try {
       const nextRequests = await listCredentialChangeRequests();
       const list = Array.isArray(nextRequests) ? nextRequests : [];
-      setHasPendingRequest(list.some((item) => item.status === "pending"));
+      const isAdmin = session.role === "admin";
+      const ownRequests = list.filter((item) => item.role === session.role && String(item.email || "").toLowerCase() === email);
+      setHasPendingRequest(ownRequests.some((item) => item.status === "pending"));
       const approvedEmail = list.find((item) => item.type === "email" && item.status === "approved");
-      if (approvedEmail?.newEmail && approvedEmail.newEmail.toLowerCase() !== String(readSession().email || "").toLowerCase()) {
+      const approvedName = isAdmin ? ownRequests.find((item) => item.type === "name" && item.status === "approved") : null;
+      const currentSession = readSession();
+      if ((approvedEmail?.newEmail && approvedEmail.newEmail.toLowerCase() !== String(currentSession.email || "").toLowerCase())
+        || (approvedName?.newName && approvedName.newName !== String(currentSession.name || ""))) {
         const auth = await getCurrentAuthProfile().catch(() => null);
         if (auth?.profile) {
           const nextSession = { name: auth.profile.name || auth.profile.email, role: auth.profile.role, email: auth.profile.email };
@@ -119,7 +124,9 @@ export default function AccountSettings({ onToast, hideDescription = false }) {
       });
       await refreshRequests();
       setActiveDialog("");
-      const message = "Permintaan ganti kata sandi dikirim ke Admin. Kata sandi baru aktif setelah diverifikasi.";
+      const message = session.role === "admin"
+        ? "Permintaan ganti kata sandi dikirim ke Pemilik untuk diverifikasi."
+        : "Permintaan ganti kata sandi dikirim ke Admin. Kata sandi baru aktif setelah diverifikasi.";
       if (onToast) onToast(message);
       else notify(message);
     } catch (error) { reportAppError(error.message || "Permintaan belum dapat dikirim."); setErrors({ password: error.message || "Permintaan belum dapat dikirim." }); }
@@ -142,7 +149,9 @@ export default function AccountSettings({ onToast, hideDescription = false }) {
       });
       await refreshRequests();
       setActiveDialog("");
-      const message = "Permintaan ganti email dikirim ke Admin. Email baru aktif setelah diverifikasi.";
+      const message = session.role === "admin"
+        ? "Permintaan ganti email dikirim ke Pemilik untuk diverifikasi."
+        : "Permintaan ganti email dikirim ke Admin. Email baru aktif setelah diverifikasi.";
       if (onToast) onToast(message);
       else notify(message);
     } catch (error) { reportAppError(error.message || "Permintaan belum dapat dikirim."); setErrors({ email: error.message || "Permintaan belum dapat dikirim." }); }
@@ -155,6 +164,21 @@ export default function AccountSettings({ onToast, hideDescription = false }) {
     const name = nameDraft.name.trim();
     if (!name) return setErrors({ name: "Nama baru wajib diisi." });
     if (name.length > 80) return setErrors({ name: "Nama maksimal 80 karakter." });
+    if (session.role === "admin") {
+      setSubmitting(true);
+      try {
+        await submitCredentialChangeRequest({ type: "name", currentPassword: nameDraft.currentPassword, newName: name });
+        await refreshRequests();
+        setActiveDialog("");
+        const message = "Permintaan ganti nama dikirim ke Pemilik untuk diverifikasi.";
+        if (onToast) onToast(message);
+        else notify(message);
+      } catch (error) {
+        reportAppError(error.message || "Permintaan belum dapat dikirim.");
+        setErrors({ name: error.message || "Permintaan belum dapat dikirim." });
+      } finally { setSubmitting(false); }
+      return;
+    }
     try {
       await updateOwnProfileName({ name, currentPassword: nameDraft.currentPassword });
       const nextSession = { ...session, name };
@@ -172,17 +196,17 @@ export default function AccountSettings({ onToast, hideDescription = false }) {
       <div className="account-settings-dialog">
         {!hideDescription && <div className="owner-page-heading"><div><p>Perbarui email masuk dan kata sandi akun Anda.</p></div></div>}
         <div className="account-settings-actions">
-          <button type="button" className="account-settings-action" onClick={() => openDialog("password")}><span className="account-settings-action-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="10.5" width="17" height="10" rx="2.25" /><path d="M7 10.5V7a5 5 0 0 1 10 0v3.5" /><circle cx="12" cy="15" r="1.2" /><path d="M12 16.2v1.4" /></svg></span><span><h2>Ganti kata sandi</h2><p>Ajukan kata sandi baru untuk diverifikasi Admin.</p></span></button>
-          <button type="button" className="account-settings-action" onClick={() => openDialog("email")}><span className="account-settings-action-icon"><AccountActionIcon name="mail" /></span><span><h2>Ganti email</h2><p>Ajukan email baru untuk diverifikasi Admin tanpa tautan email.</p></span></button>
-          <button type="button" className="account-settings-action" onClick={() => openDialog("name")}><span className="account-settings-action-icon"><AccountActionIcon name="user-round-pen" /></span><span><h2>Ganti nama</h2><p>Ubah nama yang ditampilkan pada akun Anda.</p></span></button>
+          <button type="button" className="account-settings-action" onClick={() => openDialog("password")}><span className="account-settings-action-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="10.5" width="17" height="10" rx="2.25" /><path d="M7 10.5V7a5 5 0 0 1 10 0v3.5" /><circle cx="12" cy="15" r="1.2" /><path d="M12 16.2v1.4" /></svg></span><span><h2>Ganti kata sandi</h2><p>{session.role === "admin" ? "Ajukan perubahan untuk diverifikasi Pemilik." : "Ajukan kata sandi baru untuk diverifikasi Admin."}</p></span></button>
+          <button type="button" className="account-settings-action" onClick={() => openDialog("email")}><span className="account-settings-action-icon"><AccountActionIcon name="mail" /></span><span><h2>Ganti email</h2><p>{session.role === "admin" ? "Ajukan perubahan email kepada Pemilik." : "Ajukan email baru untuk diverifikasi Admin tanpa tautan email."}</p></span></button>
+          <button type="button" className="account-settings-action" onClick={() => openDialog("name")}><span className="account-settings-action-icon"><AccountActionIcon name="user-round-pen" /></span><span><h2>Ganti nama</h2><p>{session.role === "admin" ? "Ajukan perubahan nama kepada Pemilik." : "Ubah nama yang ditampilkan pada akun Anda."}</p></span></button>
         </div>
       </div>
 
-      {activeDialog === "password" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changePasswordTitle"><header className="owner-dialog-heading"><div><h2 id="changePasswordTitle">Ganti kata sandi</h2><p>Permintaan ganti kata sandi akan dikirim ke Admin untuk verifikasi.</p></div></header><form className="account-settings-form" onSubmit={submitPassword}><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={passwordDraft.current} onChange={(event) => setPasswordDraft({ ...passwordDraft, current: event.target.value })} /></label><label>Kata sandi baru<input type="password" autoComplete="new-password" minLength="8" required value={passwordDraft.next} onChange={(event) => setPasswordDraft({ ...passwordDraft, next: event.target.value })} /></label><label>Ulangi kata sandi baru<input type="password" autoComplete="new-password" minLength="8" required value={passwordDraft.confirm} onChange={(event) => setPasswordDraft({ ...passwordDraft, confirm: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.password}</p><footer className="owner-dialog-actions"><CloseButton disabled={submitting} onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton disabled={submitting}>{submitting ? "Mengirim..." : "Kirim ke Admin"}</SaveButton></footer></form></section></div>}
+      {activeDialog === "password" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changePasswordTitle"><header className="owner-dialog-heading"><div><h2 id="changePasswordTitle">Ganti kata sandi</h2><p>{session.role === "admin" ? "Permintaan akan dikirim ke Pemilik untuk disetujui." : "Permintaan ganti kata sandi akan dikirim ke Admin untuk verifikasi."}</p></div></header><form className="account-settings-form" onSubmit={submitPassword}><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={passwordDraft.current} onChange={(event) => setPasswordDraft({ ...passwordDraft, current: event.target.value })} /></label><label>Kata sandi baru<input type="password" autoComplete="new-password" minLength="8" required value={passwordDraft.next} onChange={(event) => setPasswordDraft({ ...passwordDraft, next: event.target.value })} /></label><label>Ulangi kata sandi baru<input type="password" autoComplete="new-password" minLength="8" required value={passwordDraft.confirm} onChange={(event) => setPasswordDraft({ ...passwordDraft, confirm: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.password}</p><footer className="owner-dialog-actions"><CloseButton disabled={submitting} onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton disabled={submitting}>{submitting ? "Mengirim..." : session.role === "admin" ? "Kirim ke Pemilik" : "Kirim ke Admin"}</SaveButton></footer></form></section></div>}
 
-      {activeDialog === "email" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeEmailTitle"><header className="owner-dialog-heading"><div><h2 id="changeEmailTitle">Ganti email</h2><p>Admin akan memverifikasi perubahan email Anda secara langsung.</p></div></header><form className="account-settings-form" onSubmit={submitEmail}><div className="account-current-email"><small>Email saat ini</small><b>{email || "-"}</b></div><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={emailDraft.currentPassword} onChange={(event) => setEmailDraft({ ...emailDraft, currentPassword: event.target.value })} /></label><label>Email baru<input type="email" autoComplete="email" placeholder="contoh@email.com" required value={emailDraft.nextEmail} onChange={(event) => setEmailDraft({ ...emailDraft, nextEmail: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.email}</p><footer className="owner-dialog-actions"><CloseButton disabled={submitting} onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton disabled={submitting}>{submitting ? "Mengirim..." : "Kirim ke Admin"}</SaveButton></footer></form></section></div>}
+      {activeDialog === "email" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeEmailTitle"><header className="owner-dialog-heading"><div><h2 id="changeEmailTitle">Ganti email</h2><p>{session.role === "admin" ? "Pemilik akan meninjau perubahan email Anda." : "Admin akan memverifikasi perubahan email Anda secara langsung."}</p></div></header><form className="account-settings-form" onSubmit={submitEmail}><div className="account-current-email"><small>Email saat ini</small><b>{email || "-"}</b></div><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={emailDraft.currentPassword} onChange={(event) => setEmailDraft({ ...emailDraft, currentPassword: event.target.value })} /></label><label>Email baru<input type="email" autoComplete="email" placeholder="contoh@email.com" required value={emailDraft.nextEmail} onChange={(event) => setEmailDraft({ ...emailDraft, nextEmail: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.email}</p><footer className="owner-dialog-actions"><CloseButton disabled={submitting} onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton disabled={submitting}>{submitting ? "Mengirim..." : session.role === "admin" ? "Kirim ke Pemilik" : "Kirim ke Admin"}</SaveButton></footer></form></section></div>}
 
-      {activeDialog === "name" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeNameTitle"><header className="owner-dialog-heading"><div><h2 id="changeNameTitle">Ganti nama</h2><p>Masukkan nama yang akan ditampilkan pada akun.</p></div></header><form className="account-settings-form" onSubmit={submitName}><label>Nama baru<input type="text" maxLength="80" autoComplete="name" required value={nameDraft.name} onChange={(event) => setNameDraft({ ...nameDraft, name: event.target.value })} /></label><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={nameDraft.currentPassword} onChange={(event) => setNameDraft({ ...nameDraft, currentPassword: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.name}</p><footer className="owner-dialog-actions"><CloseButton onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton>Simpan nama</SaveButton></footer></form></section></div>}
+      {activeDialog === "name" && <div className="account-action-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveDialog(""); }}><section className="account-action-dialog" role="dialog" aria-modal="true" aria-labelledby="changeNameTitle"><header className="owner-dialog-heading"><div><h2 id="changeNameTitle">Ganti nama</h2><p>{session.role === "admin" ? "Pemilik akan meninjau perubahan nama Anda." : "Masukkan nama yang akan ditampilkan pada akun."}</p></div></header><form className="account-settings-form" onSubmit={submitName}><label>Nama baru<input type="text" maxLength="80" autoComplete="name" required value={nameDraft.name} onChange={(event) => setNameDraft({ ...nameDraft, name: event.target.value })} /></label><label>Kata sandi saat ini<input type="password" autoComplete="current-password" required value={nameDraft.currentPassword} onChange={(event) => setNameDraft({ ...nameDraft, currentPassword: event.target.value })} /></label><p className="account-settings-error" role="alert">{errors.name}</p><footer className="owner-dialog-actions"><CloseButton onClick={() => setActiveDialog("")}>Batal</CloseButton><SaveButton>{session.role === "admin" ? "Kirim ke Pemilik" : "Simpan nama"}</SaveButton></footer></form></section></div>}
 
     </main>
   );

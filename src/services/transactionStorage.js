@@ -3,8 +3,10 @@ import { clearServiceError, reportServiceError } from "./serviceErrors.js";
 
 let transactionsCache = [];
 let refreshPromise = null;
+let queuedForceRefresh = null;
 let refreshedAt = 0;
 let pollTimer = null;
+let realtimeChannel = null;
 const subscribers = new Set();
 
 const channels = {
@@ -19,11 +21,16 @@ const channels = {
 function normalizeRowPayment(value) {
   const method = String(value || "").trim();
   const normalized = method.toLowerCase();
-  if (normalized === "qris") return "QRIS";
-  if (normalized === "tunai") return "Tunai";
-  if (normalized === "transfer") return "Transfer";
-  if (["aplikasi online", "grab"].includes(normalized)) return "Aplikasi Online";
+  if (["qris", "qris payment"].includes(normalized)) return "QRIS";
+  if (["tunai", "cash"].includes(normalized)) return "Tunai";
+  if (["transfer", "transfer bank", "bank transfer"].includes(normalized)) return "Transfer";
+  if (["aplikasi online", "online", "grab", "gofood", "grabfood", "shopeefood"].includes(normalized)) return "Aplikasi Online";
   return method || "Tidak diketahui";
+}
+
+function normalizeTransactionDate(value) {
+  const date = String(value || "").trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : date;
 }
 
 function transactionTime(value) {
@@ -48,7 +55,7 @@ function groupRows(rows) {
     const existing = grouped.get(id) || {
       id,
       clientRequestId: id,
-      date: row.tanggal,
+      date: normalizeTransactionDate(row.tanggal),
       time: transactionTime(row.created_at),
       items: [],
       total: 0,
@@ -82,7 +89,16 @@ export function readTransactions() {
 
 export async function refreshTransactionsFromSupabase({ force = false } = {}) {
   if (!force && Date.now() - refreshedAt < 3000) return transactionsCache;
-  if (refreshPromise) return refreshPromise;
+  if (refreshPromise) {
+    if (!force) return refreshPromise;
+    if (!queuedForceRefresh) {
+      queuedForceRefresh = refreshPromise.catch(() => {}).then(() => {
+        queuedForceRefresh = null;
+        return refreshTransactionsFromSupabase({ force: true });
+      });
+    }
+    return queuedForceRefresh;
+  }
   refreshPromise = (async () => {
     const rows = [];
     const pageSize = 1000;
@@ -129,6 +145,12 @@ export function subscribeToTransactions(onChange) {
       if (document.visibilityState !== "hidden") refresh();
     }, 10000);
   }
+  if (!realtimeChannel) {
+    realtimeChannel = supabase
+      .channel("webkasir-transaksi-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "transaksi" }, refresh)
+      .subscribe();
+  }
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", refresh);
   return () => {
@@ -138,6 +160,11 @@ export function subscribeToTransactions(onChange) {
     if (!subscribers.size && pollTimer) {
       window.clearInterval(pollTimer);
       pollTimer = null;
+    }
+    if (!subscribers.size && realtimeChannel) {
+      const channel = realtimeChannel;
+      realtimeChannel = null;
+      void supabase.removeChannel(channel);
     }
   };
 }

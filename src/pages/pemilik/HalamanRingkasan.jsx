@@ -24,6 +24,12 @@ const shiftDays = (date, amount) => {
 };
 const mondayIndex = (date) => (date.getDay() + 6) % 7;
 const transactionTotal = (rows) => rows.reduce((sum, transaction) => sum + Number(transaction.total || 0), 0);
+const normalizedText = (value) => String(value || "").trim().toLowerCase();
+const isOnlineTransaction = (transaction) => {
+  const type = normalizedText(transaction.purchaseType);
+  const payment = normalizedText(transaction.paymentMethod);
+  return type === "online" || Boolean(transaction.onlinePlatform) || ["aplikasi online", "online", "gofood", "grabfood", "shopeefood"].includes(payment);
+};
 const percentageChange = (current, previous) => previous
   ? ((current - previous) / previous * 100).toFixed(1).replace(".", ",") + "%"
   : current ? "100,0%" : "0,0%";
@@ -115,9 +121,10 @@ function PaymentSummary({ transactions, todayKey }) {
   const counts = { cash: 0, qris: 0, transfer: 0, online: 0 };
 
   todaysTransactions.forEach((transaction) => {
-    if (transaction.purchaseType === "Online" || String(transaction.paymentMethod || "").startsWith("Rekening via ")) counts.online += 1;
-    else if (transaction.paymentMethod === "Tunai") counts.cash += 1;
-    else if (transaction.paymentMethod === "QRIS") counts.qris += 1;
+    const method = normalizedText(transaction.paymentMethod);
+    if (isOnlineTransaction(transaction) || method.startsWith("rekening via ")) counts.online += 1;
+    else if (["tunai", "cash"].includes(method)) counts.cash += 1;
+    else if (["qris", "qris payment"].includes(method)) counts.qris += 1;
     else counts.transfer += 1;
   });
 
@@ -178,8 +185,8 @@ export default function HalamanRingkasan() {
   }, [transactions, todayKey]);
 
   const orderTypeStats = useMemo(() => {
-    const regular = currentRows.filter((transaction) => transaction.purchaseType !== "Online");
-    const online = currentRows.filter((transaction) => transaction.purchaseType === "Online");
+    const regular = currentRows.filter((transaction) => !isOnlineTransaction(transaction));
+    const online = currentRows.filter(isOnlineTransaction);
     const summarize = (label, rows) => ({ label, count: rows.length, total: transactionTotal(rows) });
     const platformEntries = PLATFORM_NAMES.map((platform) => summarize(platform, online.filter((transaction) => transaction.onlinePlatform === platform)));
     const otherPlatforms = online.filter((transaction) => !PLATFORM_NAMES.includes(transaction.onlinePlatform));

@@ -543,6 +543,8 @@ export async function onRequest(context) {
       const body = await readJson(request);
       const result = await updateAdminPin({
         client: adminClient(config.url, secret),
+        url: config.url,
+        secret,
         actorUser: auth.user,
         actorProfile: auth.profile,
         body,

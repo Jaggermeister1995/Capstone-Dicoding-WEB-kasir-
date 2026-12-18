@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient.js";
+import { resumeSessionErrorReporting } from "./serviceErrors.js";
 
 const PROFILE_FIELDS = "id,email,name,role,requested_role,approved,frozen,approved_by_admin,approved_by_owner,created_at";
 
@@ -33,6 +34,7 @@ export async function getCurrentAuthProfile() {
 }
 
 export async function signInWithProfile(email, password) {
+  resumeSessionErrorReporting();
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(),
     password,
@@ -234,12 +236,14 @@ export async function listCredentialChangeRequests() {
   });
 }
 
-export async function submitCredentialChangeRequest({ type, currentPassword, newEmail, newPassword }) {
+export async function submitCredentialChangeRequest({ type, currentPassword, newEmail, newPassword, newName }) {
   return apiRequest("accounts/change-requests", {
     method: "POST",
     body: type === "email"
       ? { type, currentPassword, newEmail: newEmail.trim().toLowerCase() }
-      : { type, currentPassword, newPassword },
+      : type === "name"
+        ? { type, currentPassword, newName: String(newName || "").trim() }
+        : { type, currentPassword, newPassword },
     authError: "Sesi akun berakhir. Masuk kembali untuk mengirim permintaan.",
     fallbackError: "Permintaan perubahan akun belum dapat dikirim.",
   });
