@@ -23,13 +23,45 @@ def _stock_amount(item: dict) -> float:
         return 0.0
 
 
+def _amount_text(value: object) -> str:
+    try:
+        return f"{float(value or 0):g}"
+    except (TypeError, ValueError):
+        return "0"
+
+
 def _catalog_answer(question: str, catalog: list[dict]) -> tuple[str, list[str]]:
     active = [item for item in catalog if not item.get("frozen")]
     if not active:
         return "Belum ada menu aktif di katalog Supabase.", ["Menu apa saja yang sedang dibekukan?"]
 
     query = question.casefold()
-    if any(word in query for word in ("stok", "persediaan", "masih ada", "tersisa")):
+    matches = [item for item in active if str(item.get("name", "")).casefold() in query]
+    matched = max(matches, key=lambda row: len(str(row.get("name", "")))) if matches else None
+    asks_composition = any(word in query for word in ("isi", "komposisi", "bahan", "terdiri"))
+    if matched and matched.get("menu_type") == "paket" and asks_composition:
+        components = matched.get("composition") or []
+        if not components:
+            return f"Komposisi {matched.get('name', 'paket')} belum tercatat di katalog.", ["Mau tahu stok atau harga paket ini?"]
+        detail = ", ".join(
+            f"{_amount_text(component.get('quantity'))} {component.get('unit') or 'unit'} {component.get('name', 'bahan')}"
+            for component in components
+        )
+        return f"{matched.get('name', 'Paket')} berisi {detail}.", ["Mau tahu stok paket ini saat ini?"]
+
+    if any(word in query for word in ("stok", "persediaan", "masih ada", "tersisa", "sisa")):
+        if matched:
+            stock = _stock_amount(matched)
+            detail = f"{matched.get('name', 'Menu')} memiliki stok {stock:g} {matched.get('unit') or 'unit'}."
+            if matched.get("menu_type") == "paket" and matched.get("composition"):
+                components = ", ".join(
+                    f"{component.get('name', 'bahan')} {_amount_text(component.get('stock'))} {component.get('unit') or 'unit'}"
+                    for component in matched["composition"]
+                )
+                detail += f" Stok bahan paket: {components}."
+            return detail, ["Mau melihat stok menu aktif lainnya?"]
+
+        # Pertanyaan stok satuan tanpa nama menu harus tetap masuk ke daftar stok.
         available = [item for item in active if _stock_amount(item) > 0]
         if any(word in query for word in ("habis", "kosong")):
             available = [item for item in active if _stock_amount(item) <= 0]
@@ -39,14 +71,19 @@ def _catalog_answer(question: str, catalog: list[dict]) -> tuple[str, list[str]]
         detail = ", ".join(f"{item.get('name', 'Menu')} ({_stock_amount(item):g} {item.get('unit') or 'unit'})" for item in available)
         return f"Menu aktif yang masih ada stok: {detail}.", ["Mau tahu stok salah satu menu secara lebih rinci?"]
 
-    matches = [item for item in active if str(item.get("name", "")).casefold() in query]
-    if matches:
-        item = max(matches, key=lambda row: len(str(row.get("name", ""))))
+    if matched:
+        item = matched
         name = str(item.get("name", "Menu"))
         price = rp(item.get("price", 0))
         stock = f" Stok tersedia {item.get('stock', 0)} {item.get('unit') or 'unit'}."
         description = str(item.get("description", "")).strip()
         detail = f" {description}" if description else ""
+        if item.get("menu_type") == "paket" and item.get("composition"):
+            components = ", ".join(
+                f"{_amount_text(component.get('quantity'))} {component.get('unit') or 'unit'} {component.get('name', 'bahan')}"
+                for component in item["composition"]
+            )
+            detail += f" Isinya {components}."
         return f"{name} tersedia sebagai menu {item.get('menu_type', 'satuan')}, dengan harga {price}.{stock}{detail}", ["Mau melihat daftar menu aktif lainnya?"]
 
     newest = sorted(active, key=lambda item: str(item.get("created_at") or ""), reverse=True)

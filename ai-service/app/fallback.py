@@ -69,13 +69,13 @@ _PERIOD_RULES: list[tuple[Period, str]] = [
     ("all", r"semua|keseluruhan|selama ini|bulan"),
 ]
 _INTENT_RULES = [
+    ("current_catalog", r"(?:menu|produk|paket).*(?:baru|terbaru|ditambahkan|tersedia|daftar|apa saja|harga|stok|paket|komposisi|isi)|(?:harga|stok|persediaan|sisa).*(?:menu|produk|\w+)|(?:stok|persediaan|sisa).*(?:habis|kosong|tersisa|ada)|(?:paket|komposisi|bahan baku).*(?:isi|bahan|terdiri|apa saja|tersedia)|(?:daftar|semua|menu apa saja|produk apa saja|paket apa saja)"),
     ("profit_or_cost", r"untung|laba|rugi|margin|modal|hpp|biaya"),
     ("channel_comparison", r"kios|online|grab|kanal|saluran|offline"),
     ("payment_breakdown", r"qris|tunai|cash|bayar|pembayaran"),
     ("recommendation", r"saran|rekomendasi|sebaiknya|strategi|tingkatkan|naikkan|perlu diperhatikan|diperhatikan|waspada|masalah|harus (saya )?(lakukan|ubah)"),
     ("data_quality", r"akurat|lengkap|salah|kosong|valid|catatan"),
     ("trend", r"tren|naik|turun|perkembangan|dibanding|banding"),
-    ("current_catalog", r"(?:menu|produk).*(?:baru|terbaru|ditambahkan|tersedia|daftar|apa saja|harga|stok)|(?:harga|stok).*(?:menu|produk)|(?:daftar|semua|menu apa saja|produk apa saja)"),
     ("top_products", r"terlaris|paling (banyak|laku|laris)|laris|best ?seller|produk|menu"),
     ("overview", r"kondisi|bagaimana|gimana|ringkas|penjualan|laporan"),
 ]

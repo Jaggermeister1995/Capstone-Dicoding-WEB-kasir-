@@ -129,10 +129,19 @@ async function loadAiContext(config, token) {
   const productById = new Map(productRows.map((product) => [String(product.id), product]));
   const catalog = productRows.map((product) => {
     const type = product.jenis_menu === "paket" ? "paket" : "satuan";
-    const composition = Array.isArray(product.komposisi) ? product.komposisi : [];
+    const rawComposition = Array.isArray(product.komposisi) ? product.komposisi : [];
+    const composition = rawComposition.map((component) => {
+      const source = productById.get(String(component.product_id));
+      return {
+        name: String(source?.nama || "Bahan tidak ditemukan").trim(),
+        quantity: Number(component.quantity) || 0,
+        unit: String(source?.satuan || "").trim(),
+        stock: Number(source?.stok) || 0,
+      };
+    });
     const stock = type === "paket"
-      ? composition.length
-        ? Math.min(...composition.map((component) => {
+      ? rawComposition.length
+        ? Math.min(...rawComposition.map((component) => {
           const source = productById.get(String(component.product_id));
           const quantity = Number(component.quantity);
           return source?.jenis_menu !== "paket" && quantity > 0
@@ -142,16 +151,16 @@ async function loadAiContext(config, token) {
         : 0
       : Number(product.stok) || 0;
     return {
-    name: String(product.nama || "").trim(),
-    description: String(product.deskripsi || "").trim(),
-    category: String(product.kategori || "").trim(),
-    price: Number(product.harga) || 0,
-    stock,
-    unit: type === "paket" ? "paket" : String(product.satuan || "").trim(),
-    menu_type: type,
-    composition,
-    frozen: Boolean(product.dibekukan),
-    created_at: product.created_at || null,
+      name: String(product.nama || "").trim(),
+      description: String(product.deskripsi || "").trim(),
+      category: String(product.kategori || "").trim(),
+      price: Number(product.harga) || 0,
+      stock,
+      unit: type === "paket" ? "paket" : String(product.satuan || "").trim(),
+      menu_type: type,
+      composition,
+      frozen: Boolean(product.dibekukan),
+      created_at: product.created_at || null,
     };
   }).filter((product) => product.name);
 
