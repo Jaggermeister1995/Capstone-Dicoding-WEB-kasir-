@@ -435,6 +435,8 @@ body.sb-collapsed .topbar { left: 0; }
 .employee-pending-identity small, .employee-email { margin-top: 4px; color: #827570; font-size: 11px; }
 .employee-pending-status { padding: 6px 9px; border-radius: 20px; background: #fff4e5; color: #9b641c; font-size: 10px; font-weight: 700; }
 .employee-pending-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; }
+.employee-account-panel .employee-pending-actions > .owner-primary-btn,
+.employee-account-panel .employee-pending-actions > .admin-delete-btn { display: inline-flex; width: 132px; min-height: 40px; align-items: center; justify-content: center; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .employee-pending-card .owner-primary-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
 .employee-pending-card .admin-delete-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
 .employee-empty { padding: 22px; color: #827570; text-align: center; font-size: 13px; }
