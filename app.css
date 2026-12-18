@@ -434,6 +434,7 @@ body.sb-collapsed .topbar { left: 0; }
 .employee-pending-identity b { font-size: 13px; }
 .employee-pending-identity small, .employee-email { margin-top: 4px; color: #827570; font-size: 11px; }
 .employee-pending-status { padding: 6px 9px; border-radius: 20px; background: #fff4e5; color: #9b641c; font-size: 10px; font-weight: 700; }
+.employee-pending-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; }
 .employee-pending-card .owner-primary-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
 .employee-pending-card .admin-delete-btn { min-height: 38px; padding: 0 13px; font-size: 12px; }
 .employee-empty { padding: 22px; color: #827570; text-align: center; font-size: 13px; }
@@ -844,6 +845,7 @@ body.sb-collapsed .topbar { left: 0; }
   .transaction-sort-label { display: none; }
   .transaction-table-scroll { max-height: 65vh; }
   .employee-pending-card { flex-wrap: wrap; }
+  .employee-pending-actions { width: 100%; flex-direction: column; align-items: stretch; gap: 10px; }
   .employee-pending-status { margin-left: auto; }
   .employee-pending-card .owner-primary-btn { width: 100%; }
   .employee-pending-card .admin-delete-btn { width: 100%; }
