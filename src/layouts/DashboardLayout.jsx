@@ -4,7 +4,8 @@ import Sidebar from "../components/Sidebar.jsx";
 import Topbar from "../components/Topbar.jsx";
 import { getCurrentAuthProfile, routeForRole, signOut } from "../services/supabaseAuth.js";
 import { supabase } from "../lib/supabaseClient.js";
-import { beginSessionLogout } from "../services/serviceErrors.js";
+import { beginSessionLogout, reportAppError, resumeSessionErrorReporting } from "../services/serviceErrors.js";
+import { clearAiHistory } from "../services/aiAssistant.js";
 
 export default function DashboardLayout({ role, activePage, onNavigate, title, children }) {
   const [authStatus, setAuthStatus] = useState("loading");
@@ -102,6 +103,15 @@ export default function DashboardLayout({ role, activePage, onNavigate, title, c
   async function logout(force = false) {
     if (!force && !window.confirm("Keluar dari akun?")) return;
     beginSessionLogout();
+    if (role === "owner") {
+      try {
+        await clearAiHistory();
+      } catch (error) {
+        resumeSessionErrorReporting();
+        reportAppError(error.message || "Riwayat chatbot belum dapat dihapus. Periksa koneksi, lalu coba lagi.");
+        return;
+      }
+    }
     try { await signOut(); } catch {}
     localStorage.removeItem("webkasir_session");
     window.location.hash = "/login";

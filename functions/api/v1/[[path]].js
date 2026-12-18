@@ -29,9 +29,9 @@ function getConfig(env) {
   return { url, key };
 }
 
-async function supabaseFetch(url, key, token, path, body) {
+async function supabaseFetch(url, key, token, path, body, method) {
   const response = await fetch(`${url}${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method: method || (body === undefined ? "GET" : "POST"),
     headers: {
       apikey: key,
       Authorization: `Bearer ${token}`,
@@ -224,6 +224,19 @@ async function handleAiRoute(request, env, config, token, auth, path) {
     const { response: historyResponse, result } = await supabaseFetch(config.url, config.key, token, `/rest/v1/ai_activity?${query}`);
     if (!historyResponse.ok) return json({ error: "Riwayat Asisten AI belum dapat dimuat dari Supabase." }, 502);
     return json({ items: Array.isArray(result) ? result : [] });
+  }
+  if (path === "ai/history" && request.method === "DELETE") {
+    const query = new URLSearchParams({ user_id: `eq.${auth.user.id}` });
+    const { response: clearResponse } = await supabaseFetch(
+      config.url,
+      config.key,
+      token,
+      `/rest/v1/ai_activity?${query}`,
+      undefined,
+      "DELETE",
+    );
+    if (!clearResponse.ok) return json({ error: "Riwayat Asisten AI belum dapat dihapus dari Supabase." }, 502);
+    return json({ deleted: true });
   }
   if (request.method !== "POST") return json({ error: "Metode permintaan Asisten AI tidak didukung." }, 405);
 

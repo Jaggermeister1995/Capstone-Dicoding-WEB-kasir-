@@ -23,6 +23,10 @@ export function fetchAiHistory() {
   return request("history");
 }
 
+export function clearAiHistory() {
+  return request("history", { method: "DELETE" });
+}
+
 export function askAi(question, period) {
   return request("ask", { method: "POST", body: { question, period: period || null } });
 }

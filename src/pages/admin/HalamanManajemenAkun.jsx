@@ -662,8 +662,8 @@ function AdminApp() {
   const [unlocked, setUnlocked] = useState(false);
   const [toast, setToast] = useState("");
 
-  async function refreshOwnerStatus() {
-    setOwnerStatus("checking");
+  async function refreshOwnerStatus(showLoading = false) {
+    if (showLoading) setOwnerStatus("checking");
     try {
       const profiles = await listAuthProfiles();
       const exists = profiles.some((profile) => profile.role === "pemilik" && profile.approved && profile.email_confirmed && !profile.frozen);
@@ -709,8 +709,7 @@ function AdminApp() {
   useEffect(() => {
     if (activePage !== "settings") return undefined;
     void refreshOwnerStatus();
-    const timer = window.setInterval(() => void refreshOwnerStatus(), 10000);
-    return () => window.clearInterval(timer);
+    return undefined;
   }, [activePage]);
 
   useEffect(() => {
@@ -774,7 +773,7 @@ function AdminApp() {
               : ownerStatus === "error"
                 ? "Status akun Pemilik belum dapat diperiksa. Periksa koneksi, lalu coba lagi."
                 : "Memeriksa status akun Pemilik..."}</p>
-            {ownerStatus === "error" && <Button type="button" variant="primary" className="owner-primary-btn" onClick={() => void refreshOwnerStatus()}>Coba lagi</Button>}
+            {ownerStatus === "error" && <Button type="button" variant="primary" className="owner-primary-btn" onClick={() => void refreshOwnerStatus(true)}>Coba lagi</Button>}
           </div></section>)}
       </DashboardLayout>
       {!unlocked && <AdminPinGate pin={pin} onPinChange={(value) => { setPin(value); setPinError(""); setPinRequestSent(false); }} onSubmit={submitPin} onForgot={requestPinRecovery} error={pinError} status={runtimeStatus} disabled={!runtimeReady || pinSubmitting} submitting={pinSubmitting} requestSent={pinRequestSent} />}
