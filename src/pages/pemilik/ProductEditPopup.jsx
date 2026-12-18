@@ -90,7 +90,6 @@ export default function ProductEditPopup({ product = null, products = [], initia
         <header className="owner-dialog-heading"><div><h2 id="productDialogTitle">{editing ? "Edit produk" : "Tambah produk"}</h2><p>{editing ? "Perbarui informasi dan harga produk." : "Lengkapi informasi menu yang akan dijual."}</p></div></header>
         <form noValidate onSubmit={handleSubmit}>
           <label className="owner-form-field">Nama produk<input name="name" required maxLength="60" placeholder="Contoh: Paket Ayam Goreng" value={draft.name} onChange={updateField} /></label>
-          <label className="owner-form-field">Jenis menu<select value={draft.type} onChange={(event) => { setDraft((current) => ({ ...current, type: event.target.value, composition: event.target.value === "paket" ? current.composition : [] })); setError(""); }}><option value="satuan">Menu satuan</option><option value="paket" disabled={!unitProducts.length}>Menu paket{!unitProducts.length ? " (buat menu satuan dulu)" : ""}</option></select></label>
           {draft.type === "satuan" ? <div className="owner-form-grid">
             <label className="owner-form-field">Stok awal<input type="number" min="0" step="0.01" value={draft.stock} onChange={(event) => setDraft((current) => ({ ...current, stock: event.target.value }))} /></label>
             <label className="owner-form-field">Satuan stok<input maxLength="20" placeholder="porsi, kg, bungkus" value={draft.unit} onChange={(event) => setDraft((current) => ({ ...current, unit: event.target.value }))} /></label>
