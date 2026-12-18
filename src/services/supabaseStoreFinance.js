@@ -24,7 +24,7 @@ export async function fetchStoreFinance() {
   if (settingsError) throw new Error(`Gagal memuat pengaturan pembayaran: ${settingsError.message}`);
   if (expensesError) throw new Error(`Gagal memuat pengeluaran: ${expensesError.message}`);
   return {
-    qrisImage: settings.qris_image || "/SVG/qris-ayam-goreng.jpeg",
+    qrisImage: settings.qris_image || null,
     bankAccount: settings.bank_account || null,
     expenses: (expenses || []).map(toExpense),
   };
@@ -38,7 +38,7 @@ export async function fetchStorePaymentSettings() {
     .single();
   if (error) throw new Error(`Gagal memuat pengaturan pembayaran: ${error.message}`);
   return {
-    qrisImage: data.qris_image || "/SVG/qris-ayam-goreng.jpeg",
+    qrisImage: data.qris_image || null,
     bankAccount: data.bank_account || null,
   };
 }
@@ -62,7 +62,7 @@ export async function migrateLegacyStoreFinance({ expenses, qrisImage, bankAccou
     const { data, error } = await supabase.from("pengaturan_toko").select("id,qris_image,bank_account").order("id", { ascending: true }).limit(1).single();
     if (error) throw new Error(`Pengaturan pembayaran lama belum dapat diperiksa: ${error.message}`);
     if (!data.qris_image && !data.bank_account) {
-      await saveStorePaymentSettings({ qrisImage: qrisImage || data.qris_image || "/SVG/qris-ayam-goreng.jpeg", bankAccount: bankAccount || null });
+      await saveStorePaymentSettings({ qrisImage: qrisImage || data.qris_image || null, bankAccount: bankAccount || null });
     }
   }
 }

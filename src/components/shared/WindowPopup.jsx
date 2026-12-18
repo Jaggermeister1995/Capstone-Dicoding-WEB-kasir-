@@ -62,23 +62,23 @@ function RincianTunai({ cashReceived, change, onChange }) {
   );
 }
 
-function RincianNonTunai({ bankAccount, noncashMethod, onShowQris, onSelectTransfer }) {
+function RincianNonTunai({ bankAccount, qrisImage, noncashMethod, onShowQris, onSelectTransfer }) {
   const bank = bankAccount || {};
   return (
     <>
-      <div className="payment-field"><span className="payment-label">QRIS</span><Button className="payment-option qris-option" type="button" data-payment-action="show-qris" onClick={onShowQris}><span className="qr-icon">▦</span><span><b>Tampilkan QRIS</b><small>Buka kode QR untuk pembayaran</small></span><span className="option-arrow">›</span></Button></div>
-      <div className="payment-field"><span className="payment-label">Nomor rekening</span><div className="bank-card"><b className="bank-badge">{bank.bank || "BCA"}</b><span><b>a.n. {bank.owner || "Pemilik"}</b><small>{bank.number || "Nomor rekening menyusul"}</small></span><Button className={`transfer-select ${noncashMethod === "Transfer" ? "selected" : ""}`} type="button" data-payment-action="select-transfer" onClick={onSelectTransfer}>{noncashMethod === "Transfer" ? "Dipilih" : "Pilih"}</Button></div></div>
+      <div className="payment-field"><span className="payment-label">QRIS</span>{qrisImage ? <Button className="payment-option qris-option" type="button" data-payment-action="show-qris" onClick={onShowQris}><span className="qr-icon">▦</span><span><b>Tampilkan QRIS</b><small>Buka kode QR untuk pembayaran</small></span><span className="option-arrow">›</span></Button> : <p className="payment-setting-unavailable">QRIS belum tersedia untuk pembayaran ini.</p>}</div>
+      <div className="payment-field"><span className="payment-label">Nomor rekening</span>{bank.number ? <div className="bank-card"><b className="bank-badge">{bank.bank || "BANK"}</b><span><b>a.n. {bank.owner || "Pemilik"}</b><small>{bank.number}</small></span><Button className={`transfer-select ${noncashMethod === "Transfer" ? "selected" : ""}`} type="button" data-payment-action="select-transfer" onClick={onSelectTransfer}>{noncashMethod === "Transfer" ? "Dipilih" : "Pilih"}</Button></div> : <p className="payment-setting-unavailable">Rekening transfer belum tersedia.</p>}</div>
     </>
   );
 }
 
-function OpsiMetode({ paymentMethod, onChange }) {
+function OpsiMetode({ paymentMethod, onChange, hasNoncashOptions }) {
   return (
     <>
       <h3 className="method-title">Metode pembayaran</h3>
       <div className="method-options">
         <Button className={`method-option ${paymentMethod === "cash" ? "selected" : ""}`} type="button" data-payment-method="cash" onClick={() => onChange?.("cash")}><span className="radio-dot" /><b>Tunai</b></Button>
-        <Button className={`method-option ${paymentMethod !== "cash" ? "selected" : ""}`} type="button" data-payment-method="noncash" onClick={() => onChange?.("noncash")}><span className="radio-dot" /><span><b>Non-tunai</b><small>QRIS / Transfer Bank</small></span></Button>
+        <Button className={`method-option ${paymentMethod !== "cash" ? "selected" : ""}`} type="button" data-payment-method="noncash" disabled={!hasNoncashOptions} onClick={() => onChange?.("noncash")}><span className="radio-dot" /><span><b>Non-tunai</b><small>{hasNoncashOptions ? "QRIS / Transfer Bank" : "QRIS dan rekening belum tersedia"}</small></span></Button>
       </div>
     </>
   );
@@ -105,8 +105,8 @@ function PopupPembayaranUtama(props) {
         <TotalPembayaran total={total} />
         <OpsiPembelian purchaseType={purchaseType} onChange={onPurchaseTypeChange} />
         {online && <OpsiPlatform onlinePlatform={onlinePlatform} onChange={onPlatformChange} />}
-        {online ? <RincianOnline onlinePlatform={onlinePlatform} selectedOnlinePayment={selectedOnlinePayment} /> : cash ? <RincianTunai cashReceived={cashReceived} change={change} onChange={onCashReceivedChange} /> : <RincianNonTunai bankAccount={bankAccount} noncashMethod={noncashMethod} onShowQris={onShowQris} onSelectTransfer={onSelectTransfer} />}
-        {!online && <OpsiMetode paymentMethod={paymentMethod} onChange={onPaymentMethodChange} />}
+        {online ? <RincianOnline onlinePlatform={onlinePlatform} selectedOnlinePayment={selectedOnlinePayment} /> : cash ? <RincianTunai cashReceived={cashReceived} change={change} onChange={onCashReceivedChange} /> : <RincianNonTunai bankAccount={bankAccount} qrisImage={qrisImage} noncashMethod={noncashMethod} onShowQris={onShowQris} onSelectTransfer={onSelectTransfer} />}
+        {!online && <OpsiMetode paymentMethod={paymentMethod} onChange={onPaymentMethodChange} hasNoncashOptions={Boolean(qrisImage || bankAccount?.number)} />}
         <OpsiStruk receiptAfterPayment={receiptAfterPayment} onChange={onReceiptChange} />
         <p className="payment-error" id="paymentError" role="alert">{error}</p>
         <footer className="payment-actions"><Button className="payment-secondary" type="button" data-payment-close onClick={onClose}>Kembali</Button><Button className="payment-primary" type="button" data-payment-action="complete" disabled={submitting} onClick={onSubmit}>{submitting ? "Menyimpan pesanan…" : "Selesaikan Pembayaran"}</Button></footer>
@@ -180,7 +180,7 @@ export function AdminPinGate({ pin = "", onPinChange, onSubmit, onForgot, error 
   return (
     <div className="admin-pin-gate" id="adminPinGate">
       <form className="admin-pin-dialog" id="adminPinForm" role="dialog" aria-modal="true" aria-labelledby="adminPinTitle" onSubmit={onSubmit}>
-        <div className="admin-pin-icon" aria-hidden="true">⌑</div>
+        <div className="admin-pin-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></svg></div>
         <h1 id="adminPinTitle">Masukkan PIN admin</h1>
         <p>Masukkan PIN untuk membuka halaman admin.</p>
         {status !== "Halaman siap. Masukkan PIN untuk melanjutkan." && <p className="admin-runtime-status" id="adminRuntimeStatus" role="status" aria-live="polite">{status}</p>}

@@ -116,11 +116,10 @@ function PieChart({ title, subtitle, entries }) {
   );
 }
 
-function PaymentSummary({ transactions, todayKey }) {
-  const todaysTransactions = transactions.filter((transaction) => transaction.date === todayKey);
+function PaymentSummary({ transactions, periodLabel }) {
   const counts = { cash: 0, qris: 0, transfer: 0, online: 0 };
 
-  todaysTransactions.forEach((transaction) => {
+  transactions.forEach((transaction) => {
     const method = normalizedText(transaction.paymentMethod);
     if (isOnlineTransaction(transaction) || method.startsWith("rekening via ")) counts.online += 1;
     else if (["tunai", "cash"].includes(method)) counts.cash += 1;
@@ -128,19 +127,19 @@ function PaymentSummary({ transactions, todayKey }) {
     else counts.transfer += 1;
   });
 
-  const share = (count) => todaysTransactions.length ? Math.round(count / todaysTransactions.length * 100) + "%" : "0%";
-  const cashEnd = counts.cash / (todaysTransactions.length || 1) * 100;
-  const qrisEnd = cashEnd + counts.qris / (todaysTransactions.length || 1) * 100;
-  const transferEnd = qrisEnd + counts.transfer / (todaysTransactions.length || 1) * 100;
-  const donutBackground = todaysTransactions.length
+  const share = (count) => transactions.length ? Math.round(count / transactions.length * 100) + "%" : "0%";
+  const cashEnd = counts.cash / (transactions.length || 1) * 100;
+  const qrisEnd = cashEnd + counts.qris / (transactions.length || 1) * 100;
+  const transferEnd = qrisEnd + counts.transfer / (transactions.length || 1) * 100;
+  const donutBackground = transactions.length
     ? "conic-gradient(var(--maroon-2) 0 " + cashEnd + "%, var(--pink) " + cashEnd + "% " + qrisEnd + "%, #e8ddd7 " + qrisEnd + "% " + transferEnd + "%, #d19a52 " + transferEnd + "% 100%)"
     : "conic-gradient(#eee7e3 0 100%)";
 
   return (
     <section className="dashboard-panel pay" data-testid="payment-summary" aria-labelledby="paymentSummaryTitle">
-      <header className="dashboard-panel-heading"><div><h2 id="paymentSummaryTitle">Metode pembayaran</h2><p>Komposisi transaksi hari ini</p></div></header>
+      <header className="dashboard-panel-heading"><div><h2 id="paymentSummaryTitle">Metode pembayaran</h2><p>Komposisi pesanan {periodLabel}</p></div></header>
       <div className="pay__body">
-        <div className="donut" style={{ background: donutBackground }}><div><b>{todaysTransactions.length}</b><small>pesanan</small></div></div>
+        <div className="donut" style={{ background: donutBackground }}><div><b>{transactions.length}</b><small>pesanan</small></div></div>
         <div className="payment-summary-details">
           <ul className="pay__list">
             <li><span className="dot" style={{ background: "var(--maroon-2)" }} /><span>Tunai</span><span>{share(counts.cash)}</span></li>
@@ -148,7 +147,7 @@ function PaymentSummary({ transactions, todayKey }) {
             <li><span className="dot" style={{ background: "#e8ddd7" }} /><span>Transfer bank</span><span>{share(counts.transfer)}</span></li>
             <li><span className="dot" style={{ background: "#d19a52" }} /><span>Merchant online</span><span>{share(counts.online)}</span></li>
           </ul>
-          <div className="pay__total">Total hari ini <b>{rupiah(transactionTotal(todaysTransactions))}</b></div>
+          <div className="pay__total">Total {periodLabel} <b>{rupiah(transactionTotal(transactions))}</b></div>
         </div>
       </div>
     </section>
@@ -173,6 +172,7 @@ export default function HalamanRingkasan() {
   const previousTotal = transactionTotal(previousRows);
   const currentAverage = currentRows.length ? currentTotal / currentRows.length : 0;
   const previousAverage = previousRows.length ? previousTotal / previousRows.length : 0;
+  const periodLabel = rangeKey === "today" ? "hari ini" : rangeKey === "week" ? "7 hari terakhir" : "30 hari terakhir";
 
   const actualChart = useMemo(() => {
     const dates = Array.from({ length: 7 }, (_, index) => shiftDays(today, index - 6));
@@ -234,11 +234,11 @@ export default function HalamanRingkasan() {
             <header className="dashboard-panel-heading"><div><h2>Penjualan harian</h2><p>Pergerakan omzet dalam 7 hari terakhir</p></div><span className="chart-legend"><i />Omzet</span></header>
             <BarChart values={actualChart.values} labels={actualChart.labels} testId="actual-chart" />
           </section>
-          <PaymentSummary transactions={transactions} todayKey={todayKey} />
+          <PaymentSummary transactions={currentRows} periodLabel={periodLabel} />
         </div>
 
         <section className="order-type-panel" aria-label="Statistik berdasarkan tipe pesanan">
-          <header className="order-type-heading"><div><span className="dashboard-eyebrow">JENIS PESANAN</span><h2>Penjualan menurut tipe</h2><p>Rincian omzet untuk {rangeKey === "today" ? "Hari ini" : rangeKey === "week" ? "7 hari terakhir" : "30 hari terakhir"}</p></div></header>
+          <header className="order-type-heading"><div><span className="dashboard-eyebrow">JENIS PESANAN</span><h2>Penjualan menurut tipe</h2><p>Rincian omzet untuk {periodLabel[0].toUpperCase() + periodLabel.slice(1)}</p></div></header>
           <div className="order-chart-grid">
             <PieChart title="Penjualan berdasarkan tipe pesanan" subtitle="Perbandingan omzet Reguler dan Online" entries={orderTypeStats.type} />
             <PieChart title="Penjualan pesanan online" subtitle="Perbandingan omzet per platform" entries={orderTypeStats.platform} />

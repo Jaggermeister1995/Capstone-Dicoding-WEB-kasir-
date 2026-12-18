@@ -84,7 +84,7 @@ export default function HalamanKaryawan() {
   const [toast, setToast] = useState("");
   const [runtimeError, setRuntimeError] = useState("");
   const [payment, setPayment] = useState({ open: false, view: "payment", purchaseType: "Reguler", paymentMethod: "cash", noncashMethod: "", onlinePlatform: "", cashReceived: 0, receiptAfterPayment: true, error: "", submitting: false });
-  const [qrisImage, setQrisImage] = useState(() => localStorage.getItem("webkasir_qris") || "/SVG/qris-ayam-goreng.jpeg");
+  const [qrisImage, setQrisImage] = useState(() => localStorage.getItem("webkasir_qris") || null);
   const [bankAccount, setBankAccount] = useState(() => {
     try { return JSON.parse(localStorage.getItem("webkasir_bank_account") || "null"); }
     catch { return null; }
@@ -127,8 +127,19 @@ export default function HalamanKaryawan() {
       if (active) reportServiceError("store-finance", error.message || "Pengaturan pembayaran toko belum dapat dimuat.", refresh);
     });
     refresh();
+    const onPaymentSettingsChange = () => refresh();
+    const onStorageChange = (event) => {
+      if (!event.key || ["webkasir_qris", "webkasir_bank_account"].includes(event.key)) refresh();
+    };
+    window.addEventListener("webkasir:payment-settings-change", onPaymentSettingsChange);
+    window.addEventListener("storage", onStorageChange);
     window.addEventListener("focus", refresh);
-    return () => { active = false; window.removeEventListener("focus", refresh); };
+    return () => {
+      active = false;
+      window.removeEventListener("webkasir:payment-settings-change", onPaymentSettingsChange);
+      window.removeEventListener("storage", onStorageChange);
+      window.removeEventListener("focus", refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -292,6 +303,8 @@ export default function HalamanKaryawan() {
     if (payment.purchaseType === "Online" && !payment.onlinePlatform) return updatePayment("error", "Pilih GoFood, GrabFood, atau ShopeeFood terlebih dahulu.");
     if (payment.purchaseType === "Reguler" && payment.paymentMethod === "cash" && payment.cashReceived < cartTotal) return updatePayment("error", "Nominal uang diterima belum mencukupi total pembayaran.");
     if (payment.purchaseType === "Reguler" && payment.paymentMethod === "noncash" && !payment.noncashMethod) return updatePayment("error", "Pilih QRIS atau Transfer terlebih dahulu.");
+    if (payment.noncashMethod === "QRIS" && !qrisImage) return updatePayment("error", "QRIS toko belum tersedia. Pilih metode pembayaran lain.");
+    if (payment.noncashMethod === "Transfer" && !bankAccount?.number) return updatePayment("error", "Rekening transfer belum tersedia. Pilih metode pembayaran lain.");
     setPayment((current) => ({ ...current, submitting: true, error: "" }));
     const transaction = createTransaction();
     try {

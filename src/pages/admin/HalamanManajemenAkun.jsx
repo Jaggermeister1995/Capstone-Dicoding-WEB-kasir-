@@ -78,7 +78,8 @@ function SupabaseAccountManager({ currentUserId = "", onToast, onOwnerStatus }) 
     try {
       const nextRequests = await listCredentialChangeRequests();
       const list = Array.isArray(nextRequests) ? nextRequests : [];
-      const reviewable = list.filter((item) => !(item.role === "admin" && item.userId === currentUserId));
+      const reviewable = list.filter((item) => item.status === "pending"
+        && !(item.role === "admin" && item.userId === currentUserId));
       setChangeRequests(reviewable);
       setRequestLoadError("");
       window.dispatchEvent(new CustomEvent("webkasir:credential-requests", { detail: { pendingCount: reviewable.length } }));

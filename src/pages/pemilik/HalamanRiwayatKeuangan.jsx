@@ -103,7 +103,7 @@ export default function HalamanRiwayatKeuangan() {
   const [dateTo, setDateTo] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [employeeFilter, setEmployeeFilter] = useState("");
-  const [qrisImage, setQrisImage] = useState(() => localStorage.getItem(QRIS_KEY) || DEFAULT_QRIS);
+  const [qrisImage, setQrisImage] = useState(() => localStorage.getItem(QRIS_KEY) || null);
   const [bankAccount, setBankAccount] = useState(readBankAccount);
   const [dialog, setDialog] = useState(null);
   const [expenseDraft, setExpenseDraft] = useState(() => ({ date: localDateKey(), note: "", amount: "" }));
@@ -298,6 +298,9 @@ export default function HalamanRiwayatKeuangan() {
     try {
       await saveStorePaymentSettings({ qrisImage, bankAccount: next });
       setBankAccount(next);
+      localStorage.removeItem(QRIS_KEY);
+      localStorage.removeItem(BANK_KEY);
+      window.dispatchEvent(new CustomEvent("webkasir:payment-settings-change"));
       setDialog(null);
       setError("");
       notify("Informasi rekening berhasil disimpan.");
@@ -326,10 +329,48 @@ export default function HalamanRiwayatKeuangan() {
     try {
       await saveStorePaymentSettings({ qrisImage: qrisDraft, bankAccount });
       setQrisImage(qrisDraft);
+      localStorage.removeItem(QRIS_KEY);
+      localStorage.removeItem(BANK_KEY);
+      window.dispatchEvent(new CustomEvent("webkasir:payment-settings-change"));
       setDialog(null);
       setError("");
       notify("Gambar QRIS berhasil diperbarui.");
     } catch (financeError) { reportAppError(financeError.message || "Gambar QRIS belum dapat disimpan."); setError(financeError.message || "Gambar QRIS belum dapat disimpan."); }
+  }
+
+  async function deleteQris() {
+    if (!qrisImage || !window.confirm("Hapus QRIS toko? QRIS tidak akan tersedia untuk pembayaran non-tunai.")) return;
+    try {
+      await saveStorePaymentSettings({ qrisImage: null, bankAccount });
+      setQrisImage(null);
+      setQrisDraft("");
+      localStorage.removeItem(QRIS_KEY);
+      localStorage.removeItem(BANK_KEY);
+      window.dispatchEvent(new CustomEvent("webkasir:payment-settings-change"));
+      if (dialog === "qris-preview" || dialog === "qris-edit") setDialog(null);
+      setError("");
+      notify("QRIS toko berhasil dihapus.");
+    } catch (financeError) {
+      reportAppError(financeError.message || "QRIS toko belum dapat dihapus.");
+      setError(financeError.message || "QRIS toko belum dapat dihapus.");
+    }
+  }
+
+  async function deleteBankAccount() {
+    if (!bankAccount || !window.confirm("Hapus nomor rekening toko? Pembayaran transfer tidak akan tersedia.")) return;
+    try {
+      await saveStorePaymentSettings({ qrisImage, bankAccount: null });
+      setBankAccount(null);
+      localStorage.removeItem(QRIS_KEY);
+      localStorage.removeItem(BANK_KEY);
+      window.dispatchEvent(new CustomEvent("webkasir:payment-settings-change"));
+      if (dialog === "account") setDialog(null);
+      setError("");
+      notify("Nomor rekening toko berhasil dihapus.");
+    } catch (financeError) {
+      reportAppError(financeError.message || "Nomor rekening belum dapat dihapus.");
+      setError(financeError.message || "Nomor rekening belum dapat dihapus.");
+    }
   }
 
   function openQrisDialog(mode) {
@@ -449,8 +490,8 @@ export default function HalamanRiwayatKeuangan() {
       <section className="owner-panel finance-settings">
         <header className="owner-panel-heading"><div><h2>Pengaturan pembayaran</h2><p>Metode pembayaran yang tersedia untuk pelanggan.</p></div></header>
         <div className="finance-settings-grid">
-          <article className="finance-setting-card"><div className="finance-setting-heading"><div><h3>QRIS toko</h3><p>QR ini tampil pada popup pembayaran non-tunai.</p></div><span className="finance-setting-icon" aria-hidden="true">▦</span></div><button className="finance-qris-preview" type="button" onClick={() => openQrisDialog("qris-preview")}><img src={qrisImage} alt="" /><span><b>QRIS TOKO</b><small>Ayam Goreng Bawang Putih Bu Ningsih</small></span></button><footer><small>Tekan QRIS untuk melihat gambar.</small><Button type="button" className="finance-text-btn" onClick={() => openQrisDialog("qris-edit")}>Ganti QRIS</Button></footer></article>
-          <article className="finance-setting-card"><div className="finance-setting-heading"><div><h3>Rekening transfer</h3><p>Informasi rekening yang muncul di popup pembayaran.</p></div><span className="finance-setting-icon" aria-hidden="true">▤</span></div><div className="finance-account-preview"><span className="finance-bank-badge">{bankAccount?.bank || "BANK"}</span><span className="finance-account-number"><small>NOMOR REKENING</small><b>{bankAccount?.number || "Belum ditambahkan"}</b></span><b className="finance-account-owner">{bankAccount?.owner ? `a.n. ${bankAccount.owner}` : "a.n. Pemilik"}</b></div><footer><small>{bankAccount ? "Rekening transfer sudah tersedia untuk pelanggan." : "Rekening ini akan muncul di popup pembayaran."}</small><Button type="button" className="finance-text-btn" onClick={openAccountDialog}>{bankAccount ? "Ubah Rekening" : "Tambah Rekening"}</Button></footer></article>
+          <article className="finance-setting-card"><div className="finance-setting-heading"><div><h3>QRIS toko</h3><p>QR ini tampil pada popup pembayaran non-tunai.</p></div><span className="finance-setting-icon" aria-hidden="true">▦</span></div>{qrisImage ? <button className="finance-qris-preview" type="button" onClick={() => openQrisDialog("qris-preview")}><img src={qrisImage} alt="" /><span><b>QRIS TOKO</b><small>Ayam Goreng Bawang Putih Bu Ningsih</small></span></button> : <div className="finance-qris-preview finance-setting-empty"><span><b>QRIS belum ditambahkan</b><small>Tambahkan gambar agar pelanggan dapat membayar dengan QRIS.</small></span></div>}<footer><small>{qrisImage ? "Tekan QRIS untuk melihat gambar." : "QRIS tidak tersedia saat ini."}</small><span className="finance-setting-actions"><Button type="button" className="finance-text-btn" onClick={() => openQrisDialog("qris-edit")}>{qrisImage ? "Ganti QRIS" : "Tambah QRIS"}</Button><DeleteButton disabled={!qrisImage} onClick={deleteQris}>Hapus QRIS</DeleteButton></span></footer></article>
+          <article className="finance-setting-card"><div className="finance-setting-heading"><div><h3>Rekening transfer</h3><p>Informasi rekening yang muncul di popup pembayaran.</p></div><span className="finance-setting-icon" aria-hidden="true">▤</span></div><div className={`finance-account-preview${bankAccount ? "" : " finance-setting-empty"}`}>{bankAccount ? <><span className="finance-bank-badge">{bankAccount.bank || "BANK"}</span><span className="finance-account-number"><small>NOMOR REKENING</small><b>{bankAccount.number}</b></span><b className="finance-account-owner">a.n. {bankAccount.owner || "Pemilik"}</b></> : <span><b>Rekening belum ditambahkan</b><small>Tambahkan rekening agar pelanggan dapat membayar lewat transfer.</small></span>}</div><footer><small>{bankAccount ? "Rekening transfer tersedia untuk pelanggan." : "Transfer tidak tersedia saat ini."}</small><span className="finance-setting-actions"><Button type="button" className="finance-text-btn" onClick={openAccountDialog}>{bankAccount ? "Ubah rekening" : "Tambah rekening"}</Button><DeleteButton disabled={!bankAccount} onClick={deleteBankAccount}>Hapus rekening</DeleteButton></span></footer></article>
         </div>
       </section>
 
@@ -458,7 +499,7 @@ export default function HalamanRiwayatKeuangan() {
 
       {dialog === "account" && <div className="owner-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="owner-dialog finance-account-dialog" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><header className="owner-dialog-heading"><div><h2 id="accountTitle">{bankAccount ? "Ubah rekening" : "Tambah rekening"}</h2><p>Masukkan informasi rekening untuk pembayaran transfer.</p></div></header><form onSubmit={saveAccount}><label className="owner-form-field">Pilih bank<select className="finance-form-input" value={accountDraft.bank} onChange={(event) => setAccountDraft({ ...accountDraft, bank: event.target.value })} required><option value="">Pilih bank</option>{BANKS.map((bank) => <option key={bank} value={bank}>{bank}</option>)}</select></label><label className="owner-form-field">Nomor rekening<input className="finance-form-input" inputMode="numeric" maxLength="30" value={accountDraft.number} onChange={(event) => setAccountDraft({ ...accountDraft, number: event.target.value })} required placeholder="Masukkan nomor rekening" /></label><label className="owner-form-field">Atas nama rekening<input className="finance-form-input" maxLength="70" value={accountDraft.owner} onChange={(event) => setAccountDraft({ ...accountDraft, owner: event.target.value })} required placeholder="Masukkan nama pemilik rekening" /></label><p className="owner-form-error" role="alert">{error}</p><footer className="owner-dialog-actions"><CloseButton onClick={() => setDialog(null)}>Batal</CloseButton><SaveButton>Simpan</SaveButton></footer></form></section></div>}
 
-      {dialog === "qris-preview" && <div className="owner-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="owner-dialog finance-qris-dialog" role="dialog" aria-modal="true" aria-labelledby="qrisPreviewTitle"><header className="owner-dialog-heading"><div><h2 id="qrisPreviewTitle">QRIS toko</h2><p>Ayam Goreng Bawang Putih Bu Ningsih</p></div></header><img className="finance-qris-large" src={qrisImage} alt="Kode QRIS toko" /><footer className="owner-dialog-actions"><CloseButton onClick={() => setDialog(null)}>Tutup</CloseButton></footer></section></div>}
+      {dialog === "qris-preview" && qrisImage && <div className="owner-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="owner-dialog finance-qris-dialog" role="dialog" aria-modal="true" aria-labelledby="qrisPreviewTitle"><header className="owner-dialog-heading"><div><h2 id="qrisPreviewTitle">QRIS toko</h2><p>Ayam Goreng Bawang Putih Bu Ningsih</p></div></header><img className="finance-qris-large" src={qrisImage} alt="Kode QRIS toko" /><footer className="owner-dialog-actions"><CloseButton onClick={() => setDialog(null)}>Tutup</CloseButton></footer></section></div>}
 
       {dialog === "qris-edit" && <div className="owner-modal is-open" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="owner-dialog finance-qris-dialog" role="dialog" aria-modal="true" aria-labelledby="qrisEditTitle"><header className="owner-dialog-heading"><div><h2 id="qrisEditTitle">Ganti QRIS</h2><p>Pratinjau gambar yang akan digunakan pada pembayaran.</p></div></header><label className="finance-qris-drop"><input type="file" accept="image/png,image/jpeg" hidden onChange={chooseQris} /><img src={qrisDraft || qrisImage} alt="Pratinjau QRIS" /><span><b>Pilih gambar QRIS</b><small>Unggah gambar QRIS toko (PNG/JPG, maksimal 5 MB)</small></span></label><p className="owner-form-error" role="alert">{error}</p><footer className="owner-dialog-actions"><CloseButton onClick={() => setDialog(null)}>Batal</CloseButton><Button variant="primary" className="owner-primary-btn" type="button" onClick={saveQris}>Simpan</Button></footer></section></div>}
 
