@@ -182,6 +182,7 @@ export default function HalamanKaryawanPemilik({ onToast }) {
     ...pendingPasswordRequests.map((request) => ({ ...request, requestSource: "password-reset" })),
     ...pendingRecoveryRequests.map((request) => ({ ...request, requestSource: "admin-recovery" })),
   ].sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
+  const verificationCount = pendingAdminAccounts.length + pendingDeleteRequests.length + adminSettingRequests.length + pendingCredentialRequests.length;
 
   const leaderboard = useMemo(() => {
     const employees = new Map(activeEmployees.map(([email, user]) => [email.toLowerCase(), { email, name: user.name || email, orders: 0, sales: 0 }]));
@@ -241,18 +242,6 @@ export default function HalamanKaryawanPemilik({ onToast }) {
   function updateDeleteRequests(next) {
     setDeleteRequests(next);
     return window.WebKasirSync.saveShared(TRANSACTION_DELETE_REQUESTS_KEY, next);
-  }
-
-  function deleteAccount(email, allowedRoles) {
-    const normalizedEmail = String(email || "").toLowerCase();
-    const user = users[normalizedEmail];
-    if (!user || !allowedRoles.includes(user.role)) return;
-    const roleLabel = user.role === "admin" ? "Admin" : "Karyawan";
-    if (!window.confirm(`Hapus akun ${roleLabel} ${user.name || normalizedEmail}? Akun tidak bisa masuk lagi. Riwayat transaksi tetap tersimpan.`)) return;
-    const next = { ...users };
-    delete next[normalizedEmail];
-    updateUsers(next);
-    onToast(`Akun ${user.name || normalizedEmail} dihapus.`);
   }
 
   async function rejectRecoveryRequest(requestId) {
@@ -514,75 +503,70 @@ export default function HalamanKaryawanPemilik({ onToast }) {
 
   return (
     <main className="content owner-employees" id="ownerEmployeesView">
-      {(pendingAdminAccounts.length > 0 || pendingDeleteRequests.length > 0) && <section className="owner-panel employee-pending-panel" aria-labelledby="verificationRequestsTitle">
-        <header className="owner-panel-heading"><div><h2 id="verificationRequestsTitle">Permintaan verifikasi</h2><p>Tinjau penghapusan pesanan atau persetujuan akun Admin baru.</p></div><span>{(pendingAdminAccounts.length + pendingDeleteRequests.length).toLocaleString("id-ID")} permintaan</span></header>
-        <div className="employee-pending-list">
-          {pendingAdminAccounts.map((profile) => {
-            const isBusy = reviewingNewAdmin === profile.id;
-            return <article className="employee-pending-card" key={`new-admin-${profile.id}`}>
-              <span className="employee-avatar">A</span>
-              <span className="employee-pending-identity"><b>Akun Admin baru · {profile.name || "Admin"}</b><small>{profile.email} · {dateTime(profile.created_at)}<br />Akun belum bisa digunakan sebelum disetujui.</small></span>
-              <div className="employee-pending-actions">
-                <button type="button" className="owner-primary-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "approve")}>{isBusy ? "Memproses..." : "Setujui"}</button>
-                <button type="button" className="admin-delete-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "reject")}>Tolak</button>
-              </div>
-            </article>;
-          })}
-          {pendingDeleteRequests.map((request) => {
-            const transaction = transactions.find((item) => item.id === request.transactionId);
-            const summary = transaction ? (transaction.items || []).map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ""}`).join(", ") : "Pesanan sudah tidak ditemukan";
-            return <article className="employee-pending-card" key={`delete-order-${request.id}`}>
-              <span className="employee-avatar">{String(request.requesterName || "K").trim().slice(0, 1).toUpperCase()}</span>
-              <span className="employee-pending-identity"><b>Hapus pesanan · {request.requesterName || "Karyawan"}</b><small>{request.requesterEmail} · {dateTime(request.requestedAt)}<br />{request.transactionId} · {summary} · {transaction ? rupiah(transaction.total) : "—"}</small></span>
-              <div className="employee-pending-actions">
-                <button type="button" className="owner-primary-btn" disabled={!transaction} onClick={() => { setDialog({ type: "transaction-delete", requestId: request.id }); setDialogError(""); }}>Tinjau &amp; hapus</button>
-                <button type="button" className="admin-delete-btn" onClick={() => rejectDeleteRequest(request.id)}>Tolak</button>
-              </div>
-            </article>;
-          })}
-        </div>
-      </section>}
-
-      {(adminSettingRequests.length > 0 || adminSettingRequestError) && <section className="owner-panel employee-pending-panel" aria-labelledby="adminSettingsRequestsTitle">
+      <section className="owner-panel employee-account-panel" aria-labelledby="verificationRequestsTitle">
         <header className="owner-panel-heading">
-          <div><h2 id="adminSettingsRequestsTitle">Permintaan pengaturan Admin</h2><p>Perubahan nama, email, dan kata sandi Admin menunggu persetujuan Pemilik.</p></div>
-          <span>{adminSettingRequests.length.toLocaleString("id-ID")} permintaan</span>
+          <div><h2 id="verificationRequestsTitle">Permintaan verifikasi</h2><p>Persetujuan akun dan perubahan, pemulihan akses, serta penghapusan pesanan.</p></div>
+          <span>{verificationCount.toLocaleString("id-ID")} permintaan</span>
         </header>
+        {profileLoadError && <p className="runtime-error" role="alert">{profileLoadError}</p>}
         {adminSettingRequestError && <p className="runtime-error" role="alert">{adminSettingRequestError}</p>}
-        <div className="employee-pending-list">
-          {adminSettingRequests.map((request) => {
-            const isBusy = reviewingAdminRequest === request.id;
-            const field = request.type === "email" ? "Ganti email" : request.type === "name" ? "Ganti nama" : "Ganti kata sandi";
-            const detail = request.type === "email" ? `Email baru: ${request.newEmail}`
-              : request.type === "name" ? `Nama baru: ${request.newName}`
-                : "Kata sandi baru akan diterapkan setelah disetujui.";
-            return <article className="employee-pending-card" key={request.id}>
-              <span className="employee-avatar">{String(request.name || "A").trim().slice(0, 1).toUpperCase()}</span>
-              <span className="employee-pending-identity"><b>{request.name || "Admin"} · {field}</b><small>{request.email} · {dateTime(request.requestedAt)}<br />{detail}</small></span>
-              <div className="employee-pending-actions">
-                <button type="button" className="owner-primary-btn" disabled={Boolean(reviewingAdminRequest)} onClick={() => void reviewAdminSettingRequest(request, "approve")}>{isBusy ? "Memproses..." : "Setujui"}</button>
-                <button type="button" className="admin-delete-btn" disabled={Boolean(reviewingAdminRequest)} onClick={() => void reviewAdminSettingRequest(request, "reject")}>Tolak</button>
-              </div>
-            </article>;
-          })}
-        </div>
-      </section>}
-
-      {pendingCredentialRequests.length > 0 && <section className="owner-panel employee-pending-panel" id="accountRequestsPanel">
-        <header className="owner-panel-heading"><div><h2>Permintaan akun dan sandi</h2><p>Permintaan Karyawan dapat diverifikasi oleh Pemilik atau Admin; cukup satu persetujuan.</p></div><span>{pendingCredentialRequests.length.toLocaleString("id-ID")} permintaan</span></header>
-        <div className="employee-pending-list">{pendingCredentialRequests.map((request, index) => {
-          const isSharedRequest = request.requestSource !== "admin-recovery";
-          const isPasswordReset = request.requestSource === "password-reset";
-          const typeLabel = isSharedRequest
-            ? isPasswordReset ? "Lupa kata sandi" : request.type === "email" ? "Perubahan email" : "Perubahan kata sandi"
-            : request.type === "pin" ? "Lupa PIN Admin" : request.type === "password" ? "Lupa kata sandi Admin" : "Perubahan akun Admin";
-          const displayName = request.name || request.requesterName || request.email;
-          return <article className="employee-pending-card" key={`${request.requestSource}-${request.id || `${request.email}-${index}`}`}><span className="employee-avatar">{request.role === "admin" || request.requestSource === "admin-recovery" ? "A" : "K"}</span><span className="employee-pending-identity"><b>{displayName} · {typeLabel}</b><small>{request.email} · {dateTime(request.requestedAt)}{request.type === "email" ? ` · Email baru: ${request.newEmail}` : ""}</small></span>{isSharedRequest ? <><button type="button" className="owner-primary-btn" onClick={() => openSharedAccountRequest(request)}>{isPasswordReset ? "Reset" : "Verifikasi"}</button><button type="button" className="admin-delete-btn" onClick={() => rejectSharedAccountRequest(request)}>Tolak</button></> : <><button type="button" className="owner-primary-btn" onClick={() => openRecovery(request.id)}>Tinjau</button><button type="button" className="admin-delete-btn" onClick={() => rejectRecoveryRequest(request.id)}>Tolak</button></>}</article>;
-        })}</div>
-      </section>}
-
-      <section className="owner-panel employee-account-panel"><header className="owner-panel-heading"><div><h2>Akun Karyawan</h2><p>Akun aktif yang dibuat Admin, dapat dihapus dari sini.</p></div></header>{profileLoadError && <p className="runtime-error" role="alert">{profileLoadError}</p>}<Tabel columns={["NAMA KARYAWAN", "EMAIL", "STATUS", "AKSI"]} ariaLabel="Akun Karyawan"><tbody>{profileLoadError ? <tr><td className="history-empty" colSpan="4">Daftar akun belum dapat dimuat.</td></tr> : activeEmployees.length ? activeEmployees.map(([email, user]) => <tr key={email}><td><b>{user.name || "Karyawan"}</b></td><td>{email}</td><td><span className="admin-active-status">Aktif</span></td><td><button type="button" className="admin-delete-btn" onClick={() => deleteAccount(email, ["karyawan"])}>Hapus akun</button></td></tr>) : <tr><td className="history-empty" colSpan="4">Belum ada akun Karyawan yang aktif.</td></tr>}</tbody></Tabel></section>
-
+        <Tabel columns={["JENIS PERMINTAAN", "PEMOHON", "RINCIAN", "WAKTU", "AKSI"]} tableClassName="owner-table" scrollClassName="owner-table-scroll" ariaLabel="Permintaan verifikasi akun dan pesanan">
+          <tbody>
+            {pendingAdminAccounts.map((profile) => <tr key={"new-admin-" + profile.id}>
+              <td><b>Tambah akun Admin</b></td>
+              <td><b>{profile.name || "Admin baru"}</b><small className="employee-email">{profile.email}</small></td>
+              <td>Akun belum aktif sampai disetujui.</td>
+              <td>{dateTime(profile.created_at)}</td>
+              <td><div className="employee-pending-actions"><button type="button" className="owner-primary-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "approve")}>{reviewingNewAdmin === profile.id ? "Memproses..." : "Setujui"}</button><button type="button" className="admin-delete-btn" disabled={Boolean(reviewingNewAdmin)} onClick={() => void decideNewAdminAccount(profile, "reject")}>Tolak</button></div></td>
+            </tr>)}
+            {pendingDeleteRequests.map((request) => {
+              const transaction = transactions.find((item) => item.id === request.transactionId);
+              const summary = transaction ? (transaction.items || []).map((item) => item.name + (Number(item.qty) > 1 ? " × " + item.qty : "")).join(", ") : "Pesanan sudah tidak ditemukan";
+              return <tr key={"delete-order-" + request.id}>
+                <td><b>Hapus pesanan</b></td>
+                <td><b>{request.requesterName || "Karyawan"}</b><small className="employee-email">{request.requesterEmail}</small></td>
+                <td>{request.transactionId} · {summary} · {transaction ? rupiah(transaction.total) : "—"}</td>
+                <td>{dateTime(request.requestedAt)}</td>
+                <td><div className="employee-pending-actions"><button type="button" className="owner-primary-btn" disabled={!transaction} onClick={() => { setDialog({ type: "transaction-delete", requestId: request.id }); setDialogError(""); }}>Tinjau &amp; hapus</button><button type="button" className="admin-delete-btn" onClick={() => rejectDeleteRequest(request.id)}>Tolak</button></div></td>
+              </tr>;
+            })}
+            {adminSettingRequests.map((request) => {
+              const field = request.type === "email" ? "Ganti email" : request.type === "name" ? "Ganti nama" : "Ganti kata sandi";
+              const detail = request.type === "email" ? "Email baru: " + request.newEmail
+                : request.type === "name" ? "Nama baru: " + request.newName
+                  : "Kata sandi baru akan diterapkan setelah disetujui.";
+              return <tr key={"admin-setting-" + request.id}>
+                <td><b>Pengaturan Admin</b><small className="employee-email">{field}</small></td>
+                <td><b>{request.name || "Admin"}</b><small className="employee-email">{request.email}</small></td>
+                <td>{detail}</td>
+                <td>{dateTime(request.requestedAt)}</td>
+                <td><div className="employee-pending-actions"><button type="button" className="owner-primary-btn" disabled={Boolean(reviewingAdminRequest)} onClick={() => void reviewAdminSettingRequest(request, "approve")}>{reviewingAdminRequest === request.id ? "Memproses..." : "Setujui"}</button><button type="button" className="admin-delete-btn" disabled={Boolean(reviewingAdminRequest)} onClick={() => void reviewAdminSettingRequest(request, "reject")}>Tolak</button></div></td>
+              </tr>;
+            })}
+            {pendingCredentialRequests.map((request, index) => {
+              const isSharedRequest = request.requestSource !== "admin-recovery";
+              const isPasswordReset = request.requestSource === "password-reset";
+              const typeLabel = isSharedRequest
+                ? isPasswordReset ? "Lupa kata sandi" : request.type === "email" ? "Perubahan email" : "Perubahan kata sandi"
+                : request.type === "pin" ? "Lupa PIN Admin" : request.type === "password" ? "Lupa kata sandi Admin" : "Perubahan akun Admin";
+              const displayName = request.name || request.requesterName || request.email;
+              const detail = request.type === "email" ? "Email baru: " + request.newEmail
+                : isPasswordReset ? "Kata sandi baru menunggu verifikasi."
+                  : "Perlu ditinjau Pemilik.";
+              return <tr key={request.requestSource + "-" + (request.id || request.email + "-" + index)}>
+                <td><b>{isSharedRequest ? "Permintaan akun" : "Pemulihan Admin"}</b><small className="employee-email">{typeLabel}</small></td>
+                <td><b>{displayName}</b><small className="employee-email">{request.email}</small></td>
+                <td>{detail}</td>
+                <td>{dateTime(request.requestedAt)}</td>
+                <td><div className="employee-pending-actions">{isSharedRequest ? <><button type="button" className="owner-primary-btn" onClick={() => openSharedAccountRequest(request)}>{isPasswordReset ? "Reset" : "Verifikasi"}</button><button type="button" className="admin-delete-btn" onClick={() => rejectSharedAccountRequest(request)}>Tolak</button></> : <><button type="button" className="owner-primary-btn" onClick={() => openRecovery(request.id)}>Tinjau</button><button type="button" className="admin-delete-btn" onClick={() => rejectRecoveryRequest(request.id)}>Tolak</button></>}</div></td>
+              </tr>;
+            })}
+            {!verificationCount && (profileLoadError || adminSettingRequestError)
+              ? <tr><td colSpan="5" className="history-empty">Permintaan verifikasi belum dapat dimuat.</td></tr>
+              : !verificationCount && <tr><td colSpan="5" className="history-empty">Belum ada permintaan verifikasi.</td></tr>}
+          </tbody>
+        </Tabel>
+      </section>
       <section className="owner-panel employee-leaderboard"><header className="owner-panel-heading"><div><h2>Leaderboard karyawan</h2><p>Urutan berdasarkan jumlah pesanan yang diselesaikan.</p></div><span>Semua riwayat transaksi</span></header><Tabel columns={["PERINGKAT", "NAMA KARYAWAN", "PESANAN DILAYANI", "TOTAL PENJUALAN"]} ariaLabel="Peringkat karyawan"><tbody>{leaderboard.length ? leaderboard.map((employee, index) => <tr key={employee.email}><td><span className={`employee-rank${index < 3 ? ` employee-rank-top employee-rank-${index + 1}` : ""}`}>{index + 1}</span></td><td><b>{employee.name}</b><small className="employee-email">{employee.email}</small></td><td><b>{employee.orders.toLocaleString("id-ID")}</b></td><td><b>{rupiah(employee.sales)}</b></td></tr>) : <tr><td className="history-empty" colSpan="4">Belum ada karyawan atau transaksi tercatat.</td></tr>}</tbody></Tabel></section>
 
       {dialog?.type === "transaction-delete" && selectedDeleteRequest && <Modal title="Tinjau penghapusan pesanan" description="Periksa rincian sebelum menyetujui. Penghapusan akan memperbarui riwayat dan laporan penjualan." onClose={closeDialog} className="transaction-delete-review">
